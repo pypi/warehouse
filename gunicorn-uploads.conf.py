@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 bind = "unix:/var/run/cabotage/cabotage.sock"
+forwarder_headers = ""
 backlog = 512
 preload_app = True
 max_requests = 32
