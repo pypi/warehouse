@@ -109,11 +109,11 @@ def test_simple_malformed_path(webtest):
     assert resp.json["status"] == 400
 
 
-def test_simple_mounted_method_not_allowed(webtest):
-    resp = webtest.post(
-        "/simple/", extra_environ={"SCRIPT_NAME": "/mirror"}, status=405
-    )
-    assert resp.json["status"] == 405
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_simple_mounted_method_not_allowed(webtest, method):
+    resp = webtest.request("/simple/", method=method, script_name="/mirror", status=405)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json == {"status": 405, "title": "Method Not Allowed", "detail": ""}
     assert resp.headers["Allow"] == "GET, HEAD, OPTIONS"
 
 
