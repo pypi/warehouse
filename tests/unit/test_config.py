@@ -323,6 +323,7 @@ def test_configure(monkeypatch, mocker, settings, environment):
     result = config.configure(settings=settings.copy() if settings else None)
 
     expected_settings = {
+        "pyramid.tweens": ["warehouse.api.simple_errors.simple_errors_tween_factory"],
         "warehouse.env": environment,
         "terms.revision": "initial",
         "terms.notification_batch_size": 1000,

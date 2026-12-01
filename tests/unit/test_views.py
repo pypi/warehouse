@@ -136,17 +136,6 @@ class TestHTTPExceptionView:
         _assert_has_cors_headers(response.headers)
         renderer.assert_(project_name=None)
 
-    @pytest.mark.parametrize("path", ["/simple/missing/", "/simple/some/unusual/path/"])
-    def test_simple_404(self, pyramid_request, csp, path):
-        pyramid_request.path_info = path
-        context = HTTPNotFound(path)
-        response = httpexception_view(context, pyramid_request)
-        assert response.status_code == 404
-        assert response.status == "404 Not Found"
-        assert response.content_type == "application/problem+json"
-        assert response.json == {"status": 404, "title": "Not Found", "detail": path}
-        _assert_has_cors_headers(response.headers)
-
     @pytest.mark.parametrize(
         "path", ["/pypi/not_found_package/json", "/pypi/not_found_package/1.0.0/json"]
     )

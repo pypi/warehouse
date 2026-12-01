@@ -70,8 +70,8 @@ def test_simple_api_detail_json(webtest):
 
 
 @pytest.mark.parametrize("accept", ["text/html", MIME_PYPI_SIMPLE_V1_JSON])
-def test_simple_missing_project(webtest, accept):
-    path = "/simple/missing/"
+@pytest.mark.parametrize("path", ["/simple/missing/", "/simple/some/unusual/path/"])
+def test_simple_404(webtest, accept, path):
     resp = webtest.get(path, headers={"Accept": accept}, status=404)
     assert resp.content_type == "application/problem+json"
     assert resp.json == {"status": 404, "title": "Not Found", "detail": path}
@@ -89,8 +89,12 @@ def test_simple_view_error(webtest, mocker, error):
     assert resp.headers["Retry-After"] == "60"
 
 
-def test_similarly_named_paths_keep_html_errors(webtest):
-    resp = webtest.get("/simple-other/", status=404)
+@pytest.mark.parametrize(
+    ("path", "status"), [("/simple-other/", 404), ("/simple-other/%FF/", 400)]
+)
+def test_similar_prefix_is_outside_simple_api(webtest, path, status):
+    """Backstops us from Simple API error handling to similar paths."""
+    resp = webtest.get(path, headers={"Accept": "text/html"}, status=status)
     assert resp.content_type == "text/html"
 
 
@@ -104,9 +108,19 @@ def test_simple_unhandled_error(webtest, mocker, caplog):
     assert "secret" in caplog.text
 
 
-def test_simple_malformed_path(webtest):
-    resp = webtest.get("/simple/%FF/", status=400)
-    assert resp.json["status"] == 400
+@pytest.mark.parametrize(
+    ("url", "detail"),
+    [
+        ("/simple/%FF/", "Invalid bytes in URL."),
+        ("/simple/?q=%FF", "Invalid bytes in query string."),
+    ],
+)
+def test_simple_malformed_url(webtest, url, detail):
+    resp = webtest.get(url, headers={"Accept": "application/json"}, status=400)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json == {"status": 400, "title": "Bad Request", "detail": detail}
+    assert resp.headers["Access-Control-Allow-Origin"] == "*"
+    assert resp.headers["Cache-Control"] == "no-store"
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])

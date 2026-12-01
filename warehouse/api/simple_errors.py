@@ -48,6 +48,21 @@ def simple_error(response: Response) -> Response:
     return response
 
 
+def simple_errors_tween_factory(handler, registry):
+    """Format HTTP exceptions while their details are still available."""
+
+    def tween(request):
+        response = handler(request)
+        # The error may be a failure to decode request.path_info.
+        if isinstance(response, HTTPError) and SIMPLE_PATH.match(
+            request.environ.get("PATH_INFO", "")
+        ):
+            return simple_error(response)
+        return response
+
+    return tween
+
+
 class SimpleAPIErrors:
     """Apply PEP 847 to the final WSGI status, including WebOb's range errors."""
 
