@@ -5,12 +5,23 @@ import sys
 
 import pytest
 
-from pyramid.httpexceptions import HTTPBadRequest, HTTPServiceUnavailable
+from pyramid.httpexceptions import (
+    HTTPBadRequest,
+    HTTPServiceUnavailable,
+    exception_response,
+)
 from pyramid.request import Request
 from pyramid.response import Response
 
 from warehouse.api.problems import PROBLEM_CONTENT_TYPE
-from warehouse.api.simple_errors import SimpleAPIErrors
+from warehouse.api.simple_errors import SimpleAPIErrors, simple_error
+
+
+@pytest.mark.parametrize("status", [406, 415, 501])
+def test_empty_explanation(status):
+    exc = exception_response(status)
+    resp = simple_error(exc)
+    assert resp.json == {"status": status, "title": exc.title, "detail": ""}
 
 
 def test_preserves_encoded_problem():
