@@ -19,6 +19,7 @@ from pyramid.authorization import Allow, Authenticated
 from pyramid.config import Configurator as _Configurator
 from pyramid.exceptions import HTTPForbidden
 from pyramid.httpexceptions import HTTPBadRequest
+from pyramid.settings import aslist
 from pyramid.tweens import EXCVIEW
 from pyramid_rpc.xmlrpc import XMLRPCRenderer
 
@@ -736,9 +737,16 @@ def configure(settings=None):
             default="http://localhost:35729",
         )
 
-    # Actually setup our Pyramid Configurator with the values pulled in from
-    # the environment as well as the ones passed in to the configure function.
-    config = Configurator(settings=settings)
+    # For a malformed URL, the sanity tween returns a 400 before any tween
+    # registered with config.add_tween() runs. Put the Simple API tween first
+    # in pyramid.tweens so it wraps the sanity tween and can format that 400
+    # with its original detail. See warehouse.sanity._add_tween for the order.
+    pyramid_settings = settings.copy()
+    pyramid_settings["pyramid.tweens"] = [
+        "warehouse.api.simple_errors.simple_errors_tween_factory",
+        *aslist(settings.get("pyramid.tweens", [])),
+    ]
+    config = Configurator(settings=pyramid_settings)
     config.set_root_factory(RootFactory)
 
     # Register support for services
