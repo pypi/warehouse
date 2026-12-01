@@ -15,13 +15,9 @@ SIMPLE_PATH = re.compile(r"^/simple(?:/|\Z)")
 
 # Discard metadata for the original body, but keep protocol headers such as
 # Allow, WWW-Authenticate and the Content-Range on a 416.
-_BODY_HEADERS = {
-    "content-type",
-    "content-length",
-    "content-encoding",
-    "etag",
-    "last-modified",
-}
+_BODY_HEADERS = frozenset(
+    {"content-type", "content-length", "content-encoding", "etag", "last-modified"}
+)
 
 
 def simple_error(response: Response) -> Response:
