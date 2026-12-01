@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from pyramid.httpexceptions import HTTPServiceUnavailable
+from pyramid.httpexceptions import HTTPBadRequest, HTTPServiceUnavailable
 from pyramid.request import Request
 from pyramid.response import Response
 
@@ -101,3 +101,4 @@ def test_deferred_headers_and_write(status):
         assert resp.body == b"firstsecond"
     else:
         assert resp.json["status"] == 400
+        assert resp.json["detail"] == HTTPBadRequest.explanation
