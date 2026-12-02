@@ -45,6 +45,18 @@ class TestParse:
         assert meta.import_names == ["widget"]
         assert meta.import_namespaces == ["gadget"]
 
+    def test_valid_from_file_2_6(self):
+        meta = metadata.parse(
+            b"Metadata-Version: 2.6\nName: foo\nVersion: 1.0\n"
+            b"Dynamic: Requires-Dist\nRequires-Dist: bar>=1\nRequires-Dist: baz\n"
+        )
+        assert meta.metadata_version == "2.6"
+        assert meta.dynamic == ["requires-dist"]
+        assert [str(requirement) for requirement in meta.requires_dist] == [
+            "bar>=1",
+            "baz",
+        ]
+
     def test_valid_from_form_2_4(self):
         data = MultiDict(metadata_version="2.4", name="spam", version="2.0")
         data.extend([("license_file", "Something"), ("license_file", "Something Else")])
@@ -70,6 +82,19 @@ class TestParse:
         ]
         assert meta.import_names == ["widget"]
         assert meta.import_namespaces == ["gadget"]
+
+    def test_valid_from_form_2_6(self):
+        data = MultiDict(metadata_version="2.6", name="spam", version="2.0")
+        data.add("dynamic", "Requires-Dist")
+        data.add("requires_dist", "eggs>=1")
+        data.add("requires_dist", "ham")
+        meta = metadata.parse(None, form_data=data)
+        assert meta.metadata_version == "2.6"
+        assert meta.dynamic == ["requires-dist"]
+        assert [str(requirement) for requirement in meta.requires_dist] == [
+            "eggs>=1",
+            "ham",
+        ]
 
     def test_invalid_no_data(self):
         with pytest.raises(metadata.NoMetadataError):
