@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+
 import sentry_sdk
 
 from sentry_sdk.integrations.celery import CeleryIntegration
@@ -47,6 +49,66 @@ ignore_strings = [
 ]
 
 
+_SENSITIVE_SUBSTRINGS = (
+    "password",
+    "passwd",
+    "secret",
+    "api_key",
+    "apikey",
+    "auth",
+    "credential",
+    "mysql_pwd",
+    "privatekey",
+    "private_key",
+    "token",
+    "macaroon",
+    "otp",
+    "recovery_code",
+)
+
+_SENSITIVE_NAMES = frozenset(
+    {
+        "session",
+        "sessionid",
+        "session_id",
+        "_session",
+        "user_session",
+        "aiohttp_session",
+        "connect.sid",
+        "phpsessid",
+        "symfony",
+        "cookie",
+        "set_cookie",
+        "csrf",
+        "_csrf",
+        "_xsrf",
+        "x_forwarded_for",
+        "x_real_ip",
+        "ip_address",
+        "remote_addr",
+    }
+)
+
+
+def _scrub(mapping):
+    if isinstance(mapping, dict):
+        for key in mapping:
+            name = str(key).lower()
+            if name in _SENSITIVE_NAMES or any(
+                term in name for term in _SENSITIVE_SUBSTRINGS
+            ):
+                mapping[key] = "[Filtered]"
+
+
+def _frames(event):
+    stacks = [event.get("stacktrace")]
+    for section in ("exception", "threads"):
+        values = (event.get(section) or {}).get("values") or []
+        stacks.extend(value.get("stacktrace") for value in values)
+    for stack in stacks:
+        yield from (stack or {}).get("frames") or []
+
+
 def before_send(event, hint):
     if "message" in event and any(s in event["message"] for s in ignore_strings):
         return None
@@ -58,7 +120,16 @@ def before_send(event, hint):
             or type(exc_value).__name__ in ignore_exceptions
         ):
             return None
-        return event
+
+    data = (event.get("request") or {}).get("data")
+    for item in data if isinstance(data, list) else [data]:
+        _scrub(item)
+    _scrub(event.get("extra"))
+    for crumb in (event.get("breadcrumbs") or {}).get("values") or []:
+        _scrub(crumb.get("data"))
+    for frame in _frames(event):
+        _scrub(frame.get("vars"))
+
     return event
 
 
@@ -70,6 +141,20 @@ def includeme(config):
         transport=config.registry.settings.get("sentry.transport"),
         before_send=before_send,
         attach_stacktrace=True,
+        data_collection={
+            # Looking up the user makes every response vary by cookie.
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": True,
+            "http_headers": {
+                "request": {
+                    "mode": "denylist",
+                    "terms": ["x-real-ip", "x-forwarded-for"],
+                },
+            },
+        },
         integrations=[
             # This allows us to not create a tween
             # and a tween handler as it automatically
@@ -77,7 +162,8 @@ def includeme(config):
             PyramidIntegration(),
             CeleryIntegration(),
             SqlalchemyIntegration(),
-            LoggingIntegration(),
+            # `level` is what gets shipped to Sentry Logs.
+            LoggingIntegration(level=None, event_level=logging.ERROR),
         ],
     )
     config.registry["sentry"] = sentry_sdk

@@ -120,6 +120,8 @@ class ProxyFixer:
             "HTTP_WAREHOUSE_HASHED_IP",
             "HTTP_WAREHOUSE_HOST",
             *[f"HTTP_WAREHOUSE_{v}" for v in GEOIP_FIELDS.values()],
+            # A client could otherwise ask the Sentry SDK to trace its request.
+            "HTTP_SENTRY_TRACE",
         }:
             if header in environ:
                 del environ[header]
