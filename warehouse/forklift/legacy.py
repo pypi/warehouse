@@ -2,6 +2,7 @@
 import datetime as dt
 import hashlib
 import hmac
+import io
 import os.path
 import posixpath
 import re
@@ -309,24 +310,9 @@ def _is_valid_dist_file(
                     return False, "Unable to parse name and version from wheel filename"
                 target_file = os.path.join(f"{name}-{version}.dist-info", "WHEEL")
                 try:
-                    zfp.read(target_file)
+                    zfp.getinfo(target_file)
                 except KeyError:
                     return False, f"WHEEL not found at {target_file}"
-
-                # Scan archive members for YARA rule matches while open
-                if scan:
-                    yara_match = scanner.check_members(
-                        scanner.iter_zip_members(zfp),
-                        archive_name=os.path.basename(filename),
-                        archive_type="zip",
-                        metrics=metrics,
-                    )
-                    if yara_match is not None:
-                        sentry_sdk.capture_message(
-                            f"YARA rule {yara_match.rule!r} matched "
-                            f"{yara_match.member!r} in {os.path.basename(filename)}"
-                        )
-                        return False, yara_match.message
 
                 # Check the ZIP file record framing
                 # to avoid parser differentials.
@@ -337,7 +323,48 @@ def _is_valid_dist_file(
                         f"See https://docs.pypi.org/archives for more information"
                     )
 
-        except zipfile.BadZipFile:  # pragma: no cover
+                # The upload reads several dist-info members later (METADATA,
+                # RECORD, entry_points.txt, licenses); check that every dist-info
+                # member decompresses and passes its CRC-32 here, so corruption
+                # is reported as a 400 rather than a 500.
+                dist_info_prefix = f"{name}-{version}.dist-info/"
+                for zinfo in zfp.infolist():
+                    if not zinfo.filename.startswith(dist_info_prefix):
+                        continue
+                    try:
+                        with zfp.open(zinfo) as member:
+                            while member.read(io.DEFAULT_BUFFER_SIZE):
+                                pass
+                    except zipfile.BadZipFile, zlib.error:
+                        metrics.increment(
+                            "warehouse.upload.zipfile.policy_error",
+                            tags=["reason:corrupt-member"],
+                        )
+                        return False, f"Archive member {zinfo.filename!r} is corrupt"
+
+                # Scan archive members for YARA rule matches while open.
+                # This has to run after verifying the ZIP archive, otherwise
+                # the scanner can throw an exception and hide the contextual
+                # information about the corrupted file.
+                if scan:
+                    yara_match = scanner.check_members(
+                        scanner.iter_zip_members(zfp),
+                        archive_name=os.path.basename(filename),
+                        archive_type="zip",
+                        metrics=metrics,
+                    )
+                    if yara_match is not None:
+                        metrics.increment(
+                            "warehouse.upload.yara.match",
+                            tags=[f"rule:{yara_match.rule}", "archive_type:zip"],
+                        )
+                        sentry_sdk.capture_message(
+                            f"YARA rule {yara_match.rule!r} matched "
+                            f"{yara_match.member!r} in {os.path.basename(filename)}"
+                        )
+                        return False, yara_match.message
+
+        except zipfile.BadZipFile, zlib.error:
             return False, None
 
     elif filename.endswith(".tar.gz"):
@@ -386,6 +413,10 @@ def _is_valid_dist_file(
                         metrics=metrics,
                     )
                     if yara_match is not None:
+                        metrics.increment(
+                            "warehouse.upload.yara.match",
+                            tags=[f"rule:{yara_match.rule}", "archive_type:tar"],
+                        )
                         sentry_sdk.capture_message(
                             f"YARA rule {yara_match.rule!r} matched "
                             f"{yara_match.member!r} in {os.path.basename(filename)}"
