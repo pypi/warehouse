@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import types
+import uuid
 
 import pytest
 
@@ -14,6 +15,8 @@ from warehouse.oidc.models import PendingGitHubPublisher
 from warehouse.organizations import services
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceGrant,
     Organization,
     OrganizationApplicationStatus,
     OrganizationDeactivationNotice,
@@ -37,6 +40,8 @@ from warehouse.subscriptions.models import StripeSubscription
 from ...common.db.accounts import EmailFactory
 from ...common.db.oidc import PendingGitHubPublisherFactory
 from ...common.db.organizations import (
+    NamespaceFactory,
+    NamespaceGrantFactory,
     OrganizationApplicationFactory,
     OrganizationDeactivationNoticeFactory,
     OrganizationDeactivationScheduleFactory,
@@ -1062,6 +1067,142 @@ class TestDatabaseOrganizationService:
             )
             .count()
         )
+
+    def test_get_namespace(self, organization_service):
+        namespace = NamespaceFactory.create()
+
+        assert organization_service.get_namespace(namespace.id) == namespace
+        assert organization_service.get_namespace(uuid.uuid4()) is None
+
+    def test_get_namespace_by_name(self, organization_service):
+        namespace = NamespaceFactory.create(name="Foo_Bar")
+
+        assert organization_service.get_namespace_by_name("foo-bar") == namespace
+        assert organization_service.get_namespace_by_name("foo") is None
+
+    @pytest.mark.parametrize(
+        ("name", "covered"),
+        [
+            ("foo", True),
+            ("foo-bar", True),
+            ("foo-bar-baz", True),
+            ("foobar", False),
+            ("f", False),
+            ("bar-foo", False),
+        ],
+    )
+    def test_find_covering_namespace(self, organization_service, name, covered):
+        namespace = NamespaceFactory.create(name="foo")
+
+        found = organization_service.find_covering_namespace(name)
+
+        assert found == (namespace if covered else None)
+
+    def test_add_namespace(self, organization_service, db_request):
+        namespace = organization_service.add_namespace("Foo_Bar", is_open=True)
+
+        assert namespace.name == "Foo_Bar"
+        assert namespace.normalized_name == "foo-bar"
+        assert namespace.is_open
+        assert db_request.db.get(Namespace, namespace.id) == namespace
+
+    @pytest.mark.parametrize("existing", ["foo", "foo-bar", "foo-bar-baz"])
+    def test_add_namespace_overlap(self, organization_service, existing):
+        NamespaceFactory.create(name=existing)
+
+        with pytest.raises(services.NamespaceConflictError):
+            organization_service.add_namespace("foo-bar")
+
+    def test_add_namespace_sibling_does_not_overlap(self, organization_service):
+        NamespaceFactory.create(name="foo")
+
+        assert organization_service.add_namespace("foobar").normalized_name == "foobar"
+
+    def test_delete_namespace(self, organization_service, db_request):
+        namespace = NamespaceFactory.create()
+        grant = NamespaceGrantFactory.create(namespace=namespace)
+
+        organization_service.delete_namespace(namespace.id)
+        db_request.db.flush()
+
+        assert db_request.db.get(Namespace, namespace.id) is None
+        assert db_request.db.get(NamespaceGrant, grant.id) is None
+
+    def test_get_namespace_grant(self, organization_service):
+        grant = NamespaceGrantFactory.create()
+
+        assert organization_service.get_namespace_grant(grant.id) == grant
+        assert organization_service.get_namespace_grant(uuid.uuid4()) is None
+
+    def test_add_namespace_grant(self, organization_service, db_request):
+        namespace = NamespaceFactory.create()
+        organization = OrganizationFactory.create()
+
+        grant = organization_service.add_namespace_grant(
+            namespace.id, organization.id, is_owner=True
+        )
+        db_request.db.flush()
+
+        assert grant.namespace == namespace
+        assert grant.organization == organization
+        assert grant.is_owner
+
+    def test_delete_namespace_grant(self, organization_service, db_request):
+        namespace = NamespaceFactory.create()
+        NamespaceGrantFactory.create(namespace=namespace, is_owner=True)
+        grant = NamespaceGrantFactory.create(namespace=namespace, is_owner=False)
+
+        organization_service.delete_namespace_grant(grant.id)
+        db_request.db.flush()
+
+        assert db_request.db.get(NamespaceGrant, grant.id) is None
+
+    def test_delete_namespace_grant_with_other_owner(
+        self, organization_service, db_request
+    ):
+        namespace = NamespaceFactory.create()
+        NamespaceGrantFactory.create(namespace=namespace, is_owner=True)
+        grant = NamespaceGrantFactory.create(namespace=namespace, is_owner=True)
+
+        organization_service.delete_namespace_grant(grant.id)
+        db_request.db.flush()
+
+        assert db_request.db.get(NamespaceGrant, grant.id) is None
+
+    def test_delete_namespace_grant_last_owner(self, organization_service, db_request):
+        grant = NamespaceGrantFactory.create(is_owner=True)
+
+        with pytest.raises(services.NamespaceConflictError):
+            organization_service.delete_namespace_grant(grant.id)
+
+        assert db_request.db.get(NamespaceGrant, grant.id) == grant
+
+    def test_get_organization_namespace_grants(self, organization_service):
+        organization = OrganizationFactory.create()
+        grants = NamespaceGrantFactory.create_batch(2, organization=organization)
+        NamespaceGrantFactory.create()
+
+        assert set(
+            organization_service.get_organization_namespace_grants(organization.id)
+        ) == set(grants)
+
+    def test_delete_organization_releases_owned_namespaces(
+        self, organization_service, db_request
+    ):
+        organization = OrganizationFactory.create()
+        owned = NamespaceGrantFactory.create(organization=organization, is_owner=True)
+        delegated = NamespaceGrantFactory.create(
+            organization=organization, is_owner=False
+        )
+        owned_namespace = owned.namespace
+        delegated_namespace = delegated.namespace
+
+        organization_service.delete_organization(organization.id)
+        db_request.db.flush()
+
+        assert db_request.db.get(Namespace, owned_namespace.id) is None
+        assert db_request.db.get(Namespace, delegated_namespace.id) is not None
+        assert db_request.db.get(NamespaceGrant, delegated.id) is None
 
     def test_record_tos_engagement_invalid_engagement(
         self, organization_service, db_request
