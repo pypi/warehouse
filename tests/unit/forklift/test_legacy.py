@@ -760,6 +760,27 @@ class TestFileValidation:
         )
         assert metric in increment.call_args_list
 
+    def test_contiguous_member_in_tarball(self, tmp_path, metrics):
+        tar_fn = str(tmp_path / "test.tar.gz")
+        with tarfile.open(tar_fn, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+            tar.addfile(tarfile.TarInfo("package/PKG-INFO"))
+            info = tarfile.TarInfo("package/contiguous.dat")
+            info.type = tarfile.CONTTYPE
+            tar.addfile(info)
+
+        assert legacy._is_valid_dist_file(tar_fn, "sdist", metrics) == (
+            False,
+            (
+                "tar archive not accepted: Contiguous members are not allowed. "
+                "See https://docs.pypi.org/archives"
+                "#contiguous-members-are-not-allowed for more information"
+            ),
+        )
+        metrics.increment.assert_called_once_with(
+            "warehouse.upload.tarfile.policy_error",
+            tags=["reason:contiguous-member"],
+        )
+
     def test_invalid_tar_identity(self, tmp_path, mocker):
         tar_fn = tmp_path / "test.tar.gz"
         metrics = NullMetrics()

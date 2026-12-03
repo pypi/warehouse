@@ -101,6 +101,15 @@ they're not (directly) part of the pax standard,
 and are handled in various inconsistent ways by different
 tar parsers.
 
+### Contiguous members are not allowed
+
+Source distributions may not contain members that are marked
+as "contiguous" rather than as a normal regular file.
+
+These are not allowed in archives on PyPI because they're
+underspecified by the pax standard and are handled
+in various inconsistent ways by different tar parsers.
+
 ## Further reading
 
 This [white paper](https://www.usenix.org/system/files/usenixsecurity25-you.pdf) details many aspects of ZIPs, differentials, and exploitable archive features.
