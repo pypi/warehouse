@@ -207,7 +207,8 @@ def _is_valid_sdist_tar(tar: tarfile.TarFile, metrics) -> tuple[bool, str | None
                 False,
                 (
                     "tar archive not accepted: Contiguous members are not allowed. "
-                    "See https://docs.pypi.org/archives for more information"
+                    "See https://docs.pypi.org/archives"
+                    "#contiguous-members-are-not-allowed for more information"
                 ),
             )
 

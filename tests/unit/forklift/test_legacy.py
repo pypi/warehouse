@@ -772,7 +772,8 @@ class TestFileValidation:
             False,
             (
                 "tar archive not accepted: Contiguous members are not allowed. "
-                "See https://docs.pypi.org/archives for more information"
+                "See https://docs.pypi.org/archives"
+                "#contiguous-members-are-not-allowed for more information"
             ),
         )
         metrics.increment.assert_called_once_with(
