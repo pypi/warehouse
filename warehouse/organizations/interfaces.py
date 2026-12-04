@@ -195,6 +195,52 @@ class IOrganizationService(Interface):
         Removes an association between the specified organization and project
         """
 
+    def get_namespace(namespace_id):
+        """
+        Return the namespace for the given id, or None.
+        """
+
+    def get_namespace_by_name(name):
+        """
+        Return the namespace whose normalized name matches ``name``, or None.
+        """
+
+    def find_covering_namespace(normalized_name):
+        """
+        Return the namespace covering ``normalized_name`` at a hyphen-component
+        boundary, or None.
+        """
+
+    def add_namespace(name, *, is_open=False):
+        """
+        Reserve a new namespace, rejecting any overlap with existing namespaces.
+        """
+
+    def delete_namespace(namespace_id):
+        """
+        Delete a namespace along with all of its grants.
+        """
+
+    def get_namespace_grant(grant_id):
+        """
+        Return the namespace grant for the given id, or None.
+        """
+
+    def add_namespace_grant(namespace_id, organization_id, *, is_owner=False):
+        """
+        Grant an organization a claim on a namespace.
+        """
+
+    def delete_namespace_grant(grant_id):
+        """
+        Delete a namespace grant, refusing to delete the last owner grant.
+        """
+
+    def get_organization_namespace_grants(organization_id):
+        """
+        Return all namespace grants held by the given organization.
+        """
+
     def record_tos_engagement(
         organization_id,
         revision,
