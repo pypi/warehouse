@@ -196,6 +196,22 @@ def _is_valid_sdist_tar(tar: tarfile.TarFile, metrics) -> tuple[bool, str | None
                 ),
             )
 
+        # Contiguous (typeflag '7') members are underspecified in pax,
+        # and as such are entirely unused by real tar writers.
+        if member.type == tarfile.CONTTYPE:
+            metrics.increment(
+                "warehouse.upload.tarfile.policy_error",
+                tags=["reason:contiguous-member"],
+            )
+            return (
+                False,
+                (
+                    "tar archive not accepted: Contiguous members are not allowed. "
+                    "See https://docs.pypi.org/archives"
+                    "#contiguous-members-are-not-allowed for more information"
+                ),
+            )
+
         # PEP 625 requires sdists to be pax, not GNU or V7.
         # We can't ban GNU tar sdists yet because they're too common.
         # `tarfile` does not provide a magic API, so we need to do it
