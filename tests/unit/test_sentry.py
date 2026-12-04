@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+
 import pytest
 import sentry_sdk
 
@@ -47,6 +49,27 @@ class TestSentryBeforeSend:
     def test_report_event(self, event, hint):
         assert sentry.before_send(event, hint) is event
 
+    def test_scrubs_sensitive_values(self):
+        event = {
+            "request": {"data": {"password": "hunter2", "username": "user"}},
+            "breadcrumbs": {"values": [{"data": {"remote_addr": "192.0.2.1"}}]},
+            "exception": {
+                "values": [{"stacktrace": {"frames": [{"vars": {"totp": "123456"}}]}}]
+            },
+        }
+
+        sentry.before_send(event, {})
+
+        assert event["request"]["data"] == {
+            "password": "[Filtered]",
+            "username": "user",
+        }
+        assert event["breadcrumbs"]["values"][0]["data"] == {
+            "remote_addr": "[Filtered]"
+        }
+        frame = event["exception"]["values"][0]["stacktrace"]["frames"][0]
+        assert frame["vars"] == {"totp": "[Filtered]"}
+
 
 def test_includeme(pyramid_config, mocker):
     init_obj = mocker.patch.object(sentry_sdk, "init", return_value="1")
@@ -74,12 +97,25 @@ def test_includeme(pyramid_config, mocker):
         transport="proxy_transport",
         before_send=sentry.before_send,
         attach_stacktrace=True,
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": True,
+            "http_headers": {
+                "request": {
+                    "mode": "denylist",
+                    "terms": ["x-real-ip", "x-forwarded-for"],
+                },
+            },
+        },
         integrations=["2", "3", "4", "5"],
     )
     pyramid_obj.assert_called_once_with()
     celery_obj.assert_called_once_with()
     sql_obj.assert_called_once_with()
-    log_obj.assert_called_once_with()
+    log_obj.assert_called_once_with(level=None, event_level=logging.ERROR)
     assert pyramid_config.registry["sentry"] is sentry_sdk
     add_request_method.assert_called_once_with(
         sentry._sentry, name="sentry", reify=True
