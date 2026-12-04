@@ -1202,7 +1202,11 @@ class TestDatabaseOrganizationService:
 
         assert db_request.db.get(Namespace, owned_namespace.id) is None
         assert db_request.db.get(Namespace, delegated_namespace.id) is not None
-        assert db_request.db.get(NamespaceGrant, delegated.id) is None
+        assert not (
+            db_request.db.query(NamespaceGrant)
+            .filter(NamespaceGrant.id == delegated.id)
+            .count()
+        )
 
     def test_record_tos_engagement_invalid_engagement(
         self, organization_service, db_request
