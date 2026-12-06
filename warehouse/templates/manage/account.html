@@ -206,17 +206,18 @@
             <i class="fa fa-times" aria-hidden="true"></i>
             <span class="sr-only">{% trans %}Close{% endtrans %}</span>
           </a>
-          <div class="modal__body">
+          <div class="modal__body" data-controller="clipboard">
             <h3 class="modal__title">
               {% trans token_description=macaroon.description %}Unique identifier for API token "{{ token_description }}"{% endtrans %}
             </h3>
             <p>
-              <code>{{ macaroon.id }}</code>
+              <code data-clipboard-target="source">{{ macaroon.id }}</code>
             </p>
             <button type="button"
                     class="button copy-tooltip copy-tooltip-e"
-                    data-tooltip-label="{% trans %}Copy to clipboard{% endtrans %}"
-                    data-clipboard-text="{{ macaroon.id }}">{% trans %}Copy{% endtrans %}</button>
+                    data-action="clipboard#copy"
+                    data-clipboard-target="tooltip"
+                    data-clipboard-tooltip-value="{% trans %}Copy to clipboard{% endtrans %}">{% trans %}Copy{% endtrans %}</button>
           </div>
           <div class="modal__footer">
             <a href="#modal-close" class="button button--primary modal__action">{% trans %}Close{% endtrans %}</a>
