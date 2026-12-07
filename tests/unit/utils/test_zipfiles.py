@@ -6,6 +6,7 @@ import pathlib
 import struct
 import tempfile
 import zipfile
+import zlib
 
 import pytest
 
@@ -95,6 +96,74 @@ def test_good_zips(filename):
     result = zipfiles.validate_zipfile(zippath(f"accept/{filename}"))
     assert result[0] is True, f"Expected no error, got {result[1]!r}"
     assert result[1] is None
+
+
+@pytest.mark.parametrize(
+    ("layout", "error"),
+    [
+        ("zip64", "Mismatched ZIP64 locator"),
+        ("locator_only", "Mismatched ZIP64 locator"),
+        ("locator_in_extra", "Mismatched central directory offset"),
+    ],
+)
+def test_zip64_locator_points_into_member(monkeypatch, layout, error):
+    # Force ZIP64 and reserve space in the member for a second central
+    # directory (46 bytes plus the filename) and its ZIP64 end record.
+    monkeypatch.setattr(zipfile, "ZIP_FILECOUNT_LIMIT", 0)
+    fp = io.BytesIO()
+    with zipfile.ZipFile(fp, "w") as archive:
+        archive.writestr("a", bytes(47 + 56))
+
+    data = bytearray(fp.getvalue())
+    cd = data.index(zipfiles.RECORD_SIG_CENTRAL_DIRECTORY)
+    eocd64 = data.index(zipfiles.RECORD_SIG_EOCD64)
+    locator = data.index(zipfiles.RECORD_SIG_EOCD64_LOCATOR)
+    inner_cd = 31  # Local file header plus the filename.
+    inner_eocd64 = inner_cd + (eocd64 - cd)
+    data[inner_cd:cd] = data[cd:locator]
+    if layout != "zip64":
+        del data[eocd64:locator]
+        locator = eocd64
+    if layout == "locator_in_extra":
+        # Count the locator as part of the central directory's extra field.
+        struct.pack_into("<H", data, cd + 30, 20)
+        eocd = data.index(zipfiles.RECORD_SIG_EOCD)
+        struct.pack_into("<I", data, eocd + 12, eocd - cd)
+
+    # Update the inner end record's size and directory offset so zipfile
+    # treats the bytes up to the locator as ZIP64 extensible data.
+    struct.pack_into("<Q", data, inner_eocd64 + 4, locator - inner_eocd64 - 12)
+    struct.pack_into("<Q", data, inner_eocd64 + 48, inner_cd)
+    struct.pack_into("<Q", data, locator + 8, inner_eocd64)
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert archive.start_dir == inner_cd
+        assert zipfiles.validate_zipfile(archive) == (False, error)
+
+
+def test_zip64_locator_must_immediately_precede_eocd():
+    eocd64 = zipfiles.RECORD_SIG_EOCD64 + struct.pack("<Q44x", 44)
+    locator = zipfiles.RECORD_SIG_EOCD64_LOCATOR + struct.pack("<IQI", 0, 0, 1)
+    eocd = zipfiles.RECORD_SIG_EOCD + bytes(18)
+    with zipfile.ZipFile(io.BytesIO(eocd64 + locator + b"junk" + eocd)) as archive:
+        assert zipfiles.validate_zipfile(archive) == (False, "Malformed zip file")
+
+
+def test_duplicate_unicode_filenames():
+    fp = io.BytesIO()
+    with zipfile.ZipFile(fp, "w") as archive:
+        archive.writestr("a", b"first")
+        entry = zipfile.ZipInfo("b")
+        # The Unicode Path extra field makes zipfile expose "b" as "a".
+        entry.extra = struct.pack("<HHBI", 0x7075, 6, 1, zlib.crc32(b"b")) + b"a"
+        archive.writestr(entry, b"second")
+
+    with zipfile.ZipFile(fp) as archive:
+        assert archive.namelist() == ["a", "a"]
+        assert zipfiles.validate_zipfile(archive) == (
+            False,
+            "Duplicate filename in central directory",
+        )
 
 
 def test_archive_comment_with_nested_eocd(tmp_path, metrics):
