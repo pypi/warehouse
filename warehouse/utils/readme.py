@@ -6,14 +6,10 @@ from email.message import EmailMessage
 from importlib.metadata import distribution
 
 import readme_renderer.markdown
-import readme_renderer.rst
 import readme_renderer.txt
 
 _RENDERERS = {
-    None: readme_renderer.rst,  # Default if description_content_type is None
-    "": readme_renderer.rst,  # Default if description_content_type is None
     "text/plain": readme_renderer.txt,
-    "text/x-rst": readme_renderer.rst,
     "text/markdown": readme_renderer.markdown,
 }
 
@@ -28,6 +24,11 @@ def render(value, content_type=None, use_fallback=True):
         msg = EmailMessage()
         msg["content-type"] = content_type
         content_type = msg.get_content_type()
+
+    # Temporarily disable reStructuredText rendering, including the default
+    # format for descriptions without an explicit content type.
+    if content_type in {None, "", "text/x-rst"}:
+        content_type = "text/plain"
 
     # Get the appropriate renderer
     renderer = _RENDERERS.get(content_type, readme_renderer.txt)

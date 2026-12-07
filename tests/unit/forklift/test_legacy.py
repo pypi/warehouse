@@ -1483,6 +1483,9 @@ class TestFileUpload:
         message,
         mocker,
     ):
+        # RST rendering is temporarily disabled, so simulate a renderer failure
+        # to exercise the upload error handling independently of the format.
+        mocker.patch("warehouse.forklift.legacy.readme.render", return_value=None)
         user = UserFactory.create()
         EmailFactory.create(user=user)
         pyramid_config.testing_securitypolicy(identity=user)
@@ -1612,6 +1615,7 @@ class TestFileUpload:
         assert resp.status_code == 400
         assert resp.status == "400 Upload payload does not have a file."
 
+    @pytest.mark.parametrize("description_content_type", [None, "text/x-rst"])
     @pytest.mark.parametrize("macaroon_in_user_context", [True, False])
     @pytest.mark.parametrize(
         "digests",
@@ -1632,6 +1636,7 @@ class TestFileUpload:
         db_request,
         digests,
         macaroon_in_user_context,
+        description_content_type,
         storage_service,
         mocker,
     ):
@@ -1674,7 +1679,7 @@ class TestFileUpload:
                 "filetype": "sdist",
                 "pyversion": "source",
                 "content": content,
-                "description": "an example description",
+                "description": ".. invalid-directive::",
                 "keywords": "keyword1, keyword2",
                 "license_expression": "MIT OR Apache-2.0",
             }
@@ -1687,6 +1692,8 @@ class TestFileUpload:
             ]
         )
         db_request.POST.update(digests)
+        if description_content_type is not None:
+            db_request.POST.add("description_content_type", description_content_type)
 
         storage_service.store.side_effect = _store_asserting(_TAR_GZ_PKG_TESTDATA)
         db_request.find_service = mocker.Mock(
@@ -1763,9 +1770,9 @@ class TestFileUpload:
                     "name": project.name,
                     "version": release.version,
                     "summary": None,
-                    "description": "an example description",
+                    "description": ".. invalid-directive::",
                     "author": None,
-                    "description_content_type": None,
+                    "description_content_type": description_content_type,
                     "author_email": None,
                     "maintainer": None,
                     "maintainer_email": None,
