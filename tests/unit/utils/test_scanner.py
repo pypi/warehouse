@@ -137,6 +137,21 @@ class TestGetRuleMessage:
         assert scanner._get_rule_message(matched) == "bad stuff"
 
 
+class TestIterZipMembers:
+    def test_reads_each_entry_with_the_same_name(self):
+        fp = io.BytesIO()
+        with zipfile.ZipFile(fp, "w") as zfp:
+            zfp.writestr("demo.txt", b"first")
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                zfp.writestr("demo.txt", b"second")
+
+        with zipfile.ZipFile(fp) as zfp:
+            assert list(scanner.iter_zip_members(zfp)) == [
+                ("demo.txt", 5, b"first"),
+                ("demo.txt", 6, b"second"),
+            ]
+
+
 class TestCheckMembers:
     def test_returns_match_on_first_hit(self):
         rules = yara_x.compile(

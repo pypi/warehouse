@@ -119,7 +119,7 @@ def iter_zip_members(zfp: zipfile.ZipFile) -> typing.Iterator[tuple[str, int, by
         path = Path(entry.filename)
         if not _should_scan_member(path):
             continue
-        data = zfp.read(entry.filename)
+        data = zfp.read(entry)
         yield entry.filename, len(data), data
 
 
