@@ -554,10 +554,6 @@ def validate_record(wheel: str | zipfile.ZipFile) -> bool:
 # See: https://packaging.python.org/en/latest/specifications/entry-points/#data-model
 _ENTRY_POINT_NAME_RE = re.compile(r"[\w.-]+")
 
-# These are not (yet) forbidden by the Entry Point spec, but have no business being
-# accepted. They're also already widely rejected by installers.
-_FORBIDDEN_ENTRY_POINTS = frozenset({".", ".."})
-
 
 def _validate_section(section: configparser.SectionProxy):
     """
@@ -565,7 +561,7 @@ def _validate_section(section: configparser.SectionProxy):
     """
     for ep_name in section:
         if (
-            ep_name in _FORBIDDEN_ENTRY_POINTS
+            all(c == "." for c in ep_name)
             or _ENTRY_POINT_NAME_RE.fullmatch(ep_name) is None
         ):
             raise InvalidWheelEntryPointsError(
