@@ -86,7 +86,7 @@ msgstr ""
 "Project-Id-Version: Warehouse VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2020-04-06 17:52-0500\n"
-"PO-Revision-Date: 2026-11-22 00:18+0000\n"
+"PO-Revision-Date: 2026-11-30 14:41+0000\n"
 "Last-Translator: yunchu-translate <yunchu@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
 "projects/pypa/warehouse/zh_Hans/>\n"
@@ -9104,7 +9104,7 @@ msgstr "版本 %(version)s"
 #: warehouse/templates/manage/project/release.html:25
 #: warehouse/templates/manage/project/releases.html:186
 msgid "Yanked releases"
-msgstr "被执行了 Yank 操作的版本（见 https://pypi.org/help/#yanked）"
+msgstr "被 Yank 的版本（见 https://pypi.org/help/#yanked）"
 
 #: warehouse/templates/manage/project/release.html:31
 msgid "view release"
