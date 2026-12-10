@@ -601,12 +601,22 @@ def _validate_entrypoints(archive: zipfile.ZipFile) -> bool:
         raise InvalidWheelEntryPointsError("entry_points.txt is not decodable as UTF-8")
 
     # The Entry Points specification requires `=` as the delimiter.
-    parser = CaseSensitiveConfigParser(delimiters=("=",))
+    parser = CaseSensitiveConfigParser(
+        delimiters=("=",), interpolation=None, strict=True
+    )
     try:
         parser.read_string(entry_points_contents)
     except configparser.Error as error:
         raise InvalidWheelEntryPointsError(
             f"entry_points.txt is not a valid INI file: {error!r}"
+        )
+
+    # INI uses `[DEFAULT]` to provide fall-through defaults
+    # across all groups, which has no obvious semantics in the context
+    # of entry points. Reject it.
+    if parser.defaults():
+        raise InvalidWheelEntryPointsError(
+            "entry_points.txt is not allowed to contain a 'DEFAULT' group"
         )
 
     for section_name in ("console_scripts", "gui_scripts"):

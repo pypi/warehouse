@@ -103,8 +103,8 @@ def test_wheel_filename_requires_named_archive():
     ],
 )
 def test_validate_entrypoints_names(section_name, entrypoint_name, valid, tmp_path):
-    int_contents = f"[{section_name}]\n{entrypoint_name}=foo:main\n"
-    wheel_path = _synthesize_entrypoints_wheel(int_contents.encode(), tmp_path)
+    ini_contents = f"[{section_name}]\n{entrypoint_name}=foo:main\n"
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents.encode(), tmp_path)
 
     if valid:
         # Should not raise an exception.
@@ -135,9 +135,68 @@ def test_validate_entrypoints_invalid_syntax(contents, error, tmp_path):
         wheel.validate_entrypoints(str(wheel_path))
 
 
+def test_validate_entrypoints_duplicate_key(tmp_path):
+    ini_contents = """
+[console_scripts]
+foo = foomod:main
+foo = barmod:main
+"""
+
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents.encode(), tmp_path)
+    with pytest.raises(
+        InvalidWheelEntryPointsError,
+        match=r"option 'foo' in section 'console_scripts' already exists",
+    ):
+        wheel.validate_entrypoints(str(wheel_path))
+
+    # Entry points are case-sensitive, so this is OK.
+    ini_contents = """
+[console_scripts]
+foo = foomod:main
+FOO = barmod:main
+"""
+
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents.encode(), tmp_path)
+    wheel.validate_entrypoints(str(wheel_path))
+
+
+def test_validate_entrypoints_duplicate_group(tmp_path):
+    ini_contents = """
+[console_scripts]
+foo = foomod:main
+
+[console_scripts]
+bar = barmod:main
+"""
+
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents.encode(), tmp_path)
+    with pytest.raises(
+        InvalidWheelEntryPointsError,
+        match=r"section 'console_scripts' already exists",
+    ):
+        wheel.validate_entrypoints(str(wheel_path))
+
+
+def test_validate_entrypoints_default_group(tmp_path):
+    ini_contents = """
+[DEFAULT]
+foo = foomod:main
+
+[console_scripts]
+bar = barmod:main
+"""
+
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents.encode(), tmp_path)
+    with pytest.raises(
+        InvalidWheelEntryPointsError,
+        match=r"not allowed to contain a 'DEFAULT' group",
+    ):
+        wheel.validate_entrypoints(str(wheel_path))
+
+
 def test_validate_entrypoints_no_console_scripts(tmp_path):
-    int_contents = b"[not_console_scripts]\n/foo/ = bar:main\n"
-    wheel_path = _synthesize_entrypoints_wheel(int_contents, tmp_path)
+    ini_contents = b"[not_console_scripts]\n/foo/ = bar:main\n"
+    wheel_path = _synthesize_entrypoints_wheel(ini_contents, tmp_path)
 
     # Should not raise an exception since there are no console scripts to validate.
     assert wheel.validate_entrypoints(str(wheel_path)) is True
