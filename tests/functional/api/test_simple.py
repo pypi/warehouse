@@ -2,7 +2,11 @@
 
 from http import HTTPStatus
 
+import pytest
+
 from inline_snapshot import snapshot
+from pyramid.exceptions import PredicateMismatch
+from pyramid.httpexceptions import HTTPForbidden, HTTPServiceUnavailable
 
 from warehouse.api.simple import MIME_PYPI_SIMPLE_V1_JSON
 from warehouse.packaging.models import LifecycleStatus
@@ -63,6 +67,81 @@ def test_simple_api_detail_json(webtest):
     assert resp.body.endswith(b"\n")
     assert resp.json["name"] == project.normalized_name
     assert len(resp.json["files"]) == 1
+
+
+@pytest.mark.parametrize("accept", ["text/html", MIME_PYPI_SIMPLE_V1_JSON])
+@pytest.mark.parametrize("path", ["/simple/missing/", "/simple/some/unusual/path/"])
+def test_simple_404(webtest, accept, path):
+    resp = webtest.get(path, headers={"Accept": accept}, status=404)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json == {"status": 404, "title": "Not Found", "detail": path}
+    assert resp.headers["Access-Control-Allow-Origin"] == "*"
+
+
+@pytest.mark.parametrize(
+    "error", [HTTPForbidden, PredicateMismatch, HTTPServiceUnavailable]
+)
+def test_simple_view_error(webtest, mocker, error):
+    exc = error("Try again later.", headers={"Retry-After": "60"})
+    mocker.patch("warehouse.api.simple._simple_index", side_effect=exc)
+    resp = webtest.get("/simple/", status=exc.code)
+    assert resp.json["detail"] == "Try again later."
+    assert resp.headers["Retry-After"] == "60"
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [("/simple-other/", 404), ("/simple-other/%FF/", 400)]
+)
+def test_similar_prefix_is_outside_simple_api(webtest, path, status):
+    """Backstops us from Simple API error handling to similar paths."""
+    resp = webtest.get(path, headers={"Accept": "text/html"}, status=status)
+    assert resp.content_type == "text/html"
+
+
+def test_simple_unhandled_error(webtest, mocker, caplog):
+    mocker.patch(
+        "warehouse.api.simple._simple_index", side_effect=RuntimeError("secret")
+    )
+    resp = webtest.get("/simple/", status=500)
+    assert resp.json["status"] == 500
+    assert "secret" not in resp.text
+    assert "secret" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("url", "detail"),
+    [
+        ("/simple/%FF/", "Invalid bytes in URL."),
+        ("/simple/?q=%FF", "Invalid bytes in query string."),
+    ],
+)
+def test_simple_malformed_url(webtest, url, detail):
+    resp = webtest.get(url, headers={"Accept": "application/json"}, status=400)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json == {"status": 400, "title": "Bad Request", "detail": detail}
+    assert resp.headers["Access-Control-Allow-Origin"] == "*"
+    assert resp.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_simple_mounted_method_not_allowed(webtest, method):
+    resp = webtest.request("/simple/", method=method, script_name="/mirror", status=405)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json == {"status": 405, "title": "Method Not Allowed", "detail": ""}
+    assert resp.headers["Allow"] == "GET, HEAD, OPTIONS"
+
+
+def test_simple_unsatisfiable_range(webtest):
+    length = len(webtest.get("/simple/").body)
+    headers = {"Range": f"bytes={length}-"}
+    resp = webtest.get("/simple/", headers=headers, status=416)
+    assert resp.content_type == "application/problem+json"
+    assert resp.json["status"] == 416
+    assert resp.headers["Content-Range"] == f"bytes */{length}"
+    assert resp.headers["Cache-Control"] == "no-store"
+    head = webtest.head("/simple/", headers=headers, status=416)
+    assert head.body == b""
+    assert head.content_length == len(resp.body)
 
 
 def test_simple_api_has_provenance(webtest):
