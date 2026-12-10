@@ -13,12 +13,15 @@ from pyramid.httpexceptions import HTTPPermanentRedirect
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     Enum,
     FetchedValue,
     ForeignKey,
     Index,
     UniqueConstraint,
     func,
+    literal,
+    or_,
     orm,
     text,
 )
@@ -111,6 +114,95 @@ class OrganizationProject(db.Model):
 
     organization: Mapped[Organization] = relationship(lazy=False)
     project: Mapped[Project] = relationship(lazy=False)
+
+
+def namespace_covers(prefix_column, normalized_name):
+    """
+    SQL predicate: ``prefix_column`` is a namespace prefix covering
+    ``normalized_name``, meaning it is equal to it or its hyphen-component
+    boundary ancestor. ``foo`` covers ``foo`` and ``foo-bar``, but not ``foobar``.
+    """
+    return or_(
+        prefix_column == normalized_name,
+        literal(normalized_name).like(prefix_column.concat("-%")),
+    )
+
+
+def covered_by_namespace(name_column, prefix):
+    """
+    SQL predicate: ``name_column`` falls under the namespace ``prefix``, meaning it
+    is equal to it or one of its hyphen-component boundary descendants.
+    """
+    return or_(
+        name_column == prefix,
+        name_column.like(literal(prefix).concat("-%")),
+    )
+
+
+class Namespace(db.Model):
+    """
+    A reserved project name prefix, as described by PEP 752.
+
+    A namespace covers the prefix itself and every project whose normalized name
+    begins with ``<prefix>-``. Which organizations may create new projects under
+    it is expressed by the :class:`NamespaceGrant` rows.
+    """
+
+    __tablename__ = "namespaces"
+    __table_args__ = (
+        CheckConstraint(
+            "name ~* '^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$'::text",
+            name="namespace_valid_name",
+        ),
+    )
+
+    __repr__ = make_repr("normalized_name")
+
+    name: Mapped[str]
+    normalized_name: Mapped[str] = mapped_column(
+        Computed("normalize_pep426_name(name)", persisted=True),
+        unique=True,
+    )
+    is_open: Mapped[bool_false] = mapped_column(
+        comment="When true, anyone may create matching projects",
+    )
+    created: Mapped[datetime_now]
+
+    grants: Mapped[list[NamespaceGrant]] = relationship(
+        back_populates="namespace",
+        cascade="all, delete-orphan",
+    )
+
+
+class NamespaceGrant(db.Model):
+    __tablename__ = "namespace_grants"
+    __table_args__ = (
+        Index("namespace_grants_namespace_id_idx", "namespace_id"),
+        Index("namespace_grants_organization_id_idx", "organization_id"),
+        UniqueConstraint(
+            "namespace_id",
+            "organization_id",
+            name="_namespace_grants_namespace_organization_uc",
+        ),
+    )
+
+    __repr__ = make_repr("namespace_id", "organization_id")
+
+    namespace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("namespaces.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+    is_owner: Mapped[bool_false] = mapped_column(
+        comment="True for the grant of the reserving organization",
+    )
+    created: Mapped[datetime_now]
+
+    namespace: Mapped[Namespace] = relationship(back_populates="grants", lazy=False)
+    organization: Mapped[Organization] = relationship(
+        back_populates="namespace_grants", lazy=False
+    )
 
 
 class OrganizationStripeSubscription(db.Model):
@@ -464,6 +556,10 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     )
     pending_oidc_publishers: Mapped[list[PendingOIDCPublisher]] = relationship(
         back_populates="pypi_organization",
+    )
+    namespace_grants: Mapped[list[NamespaceGrant]] = relationship(
+        back_populates="organization",
+        passive_deletes="all",
     )
 
     @property
