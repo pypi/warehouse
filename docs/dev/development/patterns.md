@@ -203,3 +203,76 @@ instead.
 ### Example
 
 The following [Pull Request](https://github.com/pypi/warehouse/pull/16546) can serve as a baseline as it implements all these steps.
+
+## Retrying failures
+
+Warehouse retries failed work in a few different ways. Which one to use depends
+on where the code runs and what failed.
+
+### Web requests: `pyramid_retry`
+
+[`pyramid_retry`](https://docs.pylonsproject.org/projects/pyramid-retry/en/latest/)
+is included in `warehouse/config.py` with `retry.attempts` set to `3`, so a
+request is attempted at most three times.
+
+A request is retried only when the code raises
+`pyramid_retry.RetryableException`, or an exception that implements
+`pyramid_retry.IRetryableError`. Use it for temporary failures, for example when
+an outside service times out:
+
+```python
+from pyramid_retry import RetryableException
+
+try:
+    response = request.http.post(url, json=payload, timeout=10)
+    response.raise_for_status()
+except requests.RequestException as exc:
+    raise RetryableException from exc
+```
+
+On the last attempt the request is not retried and fails as usual. Other
+exceptions are not retried.
+
+### Celery tasks
+
+Tasks inherit from `WarehouseTask` (`warehouse/tasks.py`). When a task raises a
+`RetryableException` or an `IRetryableError`, `WarehouseTask` calls the task's
+`retry()` for you and increments the `warehouse.task.retried` metric. Tasks that
+fail with any other exception increment `warehouse.task.failed`.
+
+A task can also ask for a retry in other ways:
+
+- Call `task.retry(exc=exc)` from an `except` block. This is what the cache
+  purge task in `warehouse/cache/origin/fastly.py` does. Pass `countdown=60`,
+  as the search reindex task does in `warehouse/search/tasks.py`, to wait before
+  the next attempt.
+- Use Celery's `autoretry_for` option on the task decorator to retry on a list
+  of exception types. Add `retry_backoff=True` to wait longer between attempts,
+  which is a good idea for tasks that call outside services, such as the
+  Help Scout reporting task in `warehouse/observations/tasks.py`. Set
+  `max_retries` to limit the number of attempts, as
+  `update_bigquery_release_files` does in `warehouse/packaging/tasks.py`
+  (`retry_backoff=15`, `max_retries=5`).
+
+See the
+[Celery documentation on retrying](https://docs.celeryq.dev/en/stable/userguide/tasks.html#retrying)
+for all the options.
+
+### Outgoing HTTP requests
+
+`request.http` (`warehouse/http.py`) is a `requests` session whose adapter is
+created with `max_retries=1`. As with any `requests` adapter, this retries
+connection failures only, not requests that reached the server and received an
+error response. The value is not configurable per call, so handle other
+failures yourself or raise `RetryableException`.
+
+The OpenSearch client in `warehouse/search/__init__.py` has its own setting:
+`max_retries` is `1` and `retry_on_timeout` is on. When you use another
+service's SDK, check what retry behavior it already has before adding more.
+
+### Telling clients when to retry
+
+To tell an API client when to try again, for example when it hit a rate limit,
+set `request.response.retry_after` to a number of seconds, or pass `retry_after`
+to the response class. The accounts views in `warehouse/accounts/views.py` do
+this with the time until the rate limit resets.
