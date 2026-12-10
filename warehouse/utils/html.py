@@ -2,6 +2,7 @@
 
 from jinja2 import nodes
 from jinja2.ext import Extension
+from markupsafe import escape
 
 
 class ClientSideIncludeExtension(Extension):
@@ -56,4 +57,4 @@ class ClientSideIncludeExtension(Extension):
         return n.set_lineno(lineno)
 
     def _csi(self, url, tag, caller):
-        return f'<{tag} data-html-include="{url}">{caller()}</{tag}>'
+        return f'<{tag} data-html-include="{escape(str(url))}">{caller()}</{tag}>'

@@ -260,7 +260,8 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
 
     # Use the original filenames to match local headers to the entries
     # Python's zipfile read from the central directory.
-    cd_entries = {zfi.orig_filename: zfi for zfi in archive.infolist()}
+    entries = archive.infolist()
+    cd_entries = {zfi.orig_filename: zfi for zfi in entries}
 
     assert archive.fp is not None
     fp = archive.fp
@@ -273,37 +274,15 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
         local_filenames = set()
         cd_filenames = set()
 
-        # These variables enforce the requirements
-        # of EOCD for ZIP64. ZIP64 has its own EOCD
-        # record, but that record may be followed by
-        # a EOCD64 Locator and/or a '0xFF'-filled
-        # non-ZIP64 EOCD record.
-        expected_eocd64_offset = None
-        actual_eocd64_offset = None
-
         # Track the number of CD records
         # and their sizes.
         cd_records = 0
         cd_offset = None
         cd_size = 0
 
-        # Values from EOCD or EOCD64.
-        eocd_cd_records = None
-        eocd_cd_offset = None
-        eocd_cd_size = None
-
         while True:
             try:
                 signature = _read_check(fp, 4)
-
-                # Only accept EOCD after an EOCD64 if we've
-                # seen the EOCD64 Locator first.
-                if (
-                    signature == RECORD_SIG_EOCD
-                    and expected_eocd64_offset is not None
-                    and actual_eocd64_offset is None
-                ):
-                    return False, "Malformed zip file"
 
                 # Central Directory File Header
                 if signature == RECORD_SIG_CENTRAL_DIRECTORY:
@@ -331,17 +310,27 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
                     local_filenames.add(filename)
 
                 # End of Central Directory
-                elif signature == RECORD_SIG_EOCD:
+                elif signature in (RECORD_SIG_EOCD, RECORD_SIG_EOCD64):
                     # If the ZIP is empty then we expect
                     # to see zero CD entries.
                     if cd_offset is None:
                         cd_offset = fp.tell() - 4
 
-                    # If this archive is ZIP64 we use the values
-                    # from the EOCD64 values, otherwise use EOCD values.
-                    eocd_values, comment = _handle_eocd(fp)
-                    if actual_eocd64_offset is None or eocd_cd_offset is None:
-                        eocd_cd_records, eocd_cd_size, eocd_cd_offset = eocd_values
+                    if signature == RECORD_SIG_EOCD64:
+                        # zipfile follows the locator. It must point to the
+                        # same end record we found walking the archive.
+                        eocd64_offset = fp.tell() - 4
+                        eocd_values = _handle_eocd64(fp)
+                        if _read_check(fp, 4) != RECORD_SIG_EOCD64_LOCATOR:
+                            raise InvalidZipFileError("Malformed zip file")
+                        if _handle_eocd64_locator(fp) != eocd64_offset:
+                            raise InvalidZipFileError("Mismatched ZIP64 locator")
+                        if _read_check(fp, 4) != RECORD_SIG_EOCD:
+                            raise InvalidZipFileError("Malformed zip file")
+                        _, comment = _handle_eocd(fp)
+                    else:
+                        eocd_values, comment = _handle_eocd(fp)
+                    eocd_cd_records, eocd_cd_size, eocd_cd_offset = eocd_values
 
                     if eocd_cd_records != cd_records:
                         raise InvalidZipFileError(
@@ -357,17 +346,8 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
 
                     break  # This always means the end of a ZIP.
 
-                # End of Central Directory (ZIP64)
-                elif signature == RECORD_SIG_EOCD64:
-                    # We cross-check this value if
-                    # we see EOCD64 Locator later.
-                    # -4 because we just read signature bytes.
-                    expected_eocd64_offset = fp.tell() - 4
-                    eocd_cd_records, eocd_cd_size, eocd_cd_offset = _handle_eocd64(fp)
-
-                # End of Central Directory (ZIP64) Locator
                 elif signature == RECORD_SIG_EOCD64_LOCATOR:
-                    actual_eocd64_offset = _handle_eocd64_locator(fp)
+                    raise InvalidZipFileError("Mismatched ZIP64 locator")
 
                 # Note that there are other record types,
                 # but I didn't find any on PyPI, and they don't
@@ -384,6 +364,11 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
         if cd_filenames != local_filenames:  # pragma: no cover
             return False, "Mis-matched local headers and central directory"
 
+        # Check both original and decoded names. Unicode Path extra fields
+        # can give distinct entries the same filename in zipfile.
+        if len({entry.filename for entry in cd_entries.values()}) != len(entries):
+            return False, "Duplicate filename in central directory"
+
         # Detect whether there is trailing data
         # after the end of the zip file.
         # This can indicate ZIP files that are
@@ -397,6 +382,11 @@ def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str |
         # comment for the EOCD. Use the comment from the forward parser.
         if RECORD_SIG_EOCD in comment:
             return False, "EOCD signature in archive comment"
+        # zipfile can also find a ZIP64 locator in the last 20 bytes of a
+        # central directory entry, where the forward parser sees no locator.
+        if archive.start_dir != cd_offset:
+            return False, "Mismatched central directory offset"
+
         if comment and metrics is not None:
             metrics.increment(
                 "warehouse.upload.zipfile.policy_error",
