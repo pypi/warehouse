@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from compression import zstd
 from http import HTTPStatus
 
+import pytest
+
 from inline_snapshot import snapshot
+from pyramid.request import Request
 
 from warehouse.api.simple import MIME_PYPI_SIMPLE_V1_JSON
 from warehouse.packaging.models import LifecycleStatus
@@ -32,6 +36,39 @@ def test_simple_api_json(webtest):
     assert resp.content_type == MIME_PYPI_SIMPLE_V1_JSON
     assert resp.body.endswith(b"\n")
     assert "projects" in resp.json
+
+
+@pytest.mark.parametrize("path", ["/simple/", "/simple/example/"])
+@pytest.mark.parametrize("content_type", ["text/html", MIME_PYPI_SIMPLE_V1_JSON])
+def test_simple_api_zstd(webtest, path, content_type):
+    project = ProjectFactory.create(name="example")
+    FileFactory.create(release=ReleaseFactory.create(project=project))
+    plain = webtest.get(
+        path, headers={"Accept": content_type, "Accept-Encoding": "identity"}
+    )
+
+    # WebTest tries to decode every response, but WebOb can't decode zstd.
+    request = Request.blank(
+        path,
+        environ=webtest.extra_environ,
+        headers={
+            "Accept": content_type,
+            "Accept-Encoding": "gzip, zstd",
+            "If-None-Match": plain.headers["ETag"],
+        },
+    )
+    response = request.get_response(webtest.app)
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.content_type == content_type
+    assert response.content_encoding == "zstd"
+    assert {"Accept", "Accept-Encoding"} <= set(response.vary)
+    assert response.etag != plain.etag
+    assert response.content_length == len(response.body)
+    assert zstd.decompress(response.body) == plain.body
+
+    request.headers["If-None-Match"] = response.headers["ETag"]
+    assert request.get_response(webtest.app).status_code == HTTPStatus.NOT_MODIFIED
 
 
 def test_simple_api_detail(webtest):
