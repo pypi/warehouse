@@ -44,13 +44,14 @@
 # Dustin Ingram <di@users.noreply.hosted.weblate.org>, 2026.
 # Allan Nordhøy <kingu@users.noreply.hosted.weblate.org>, 2026.
 # GitHub webhook <noreply-webhook-github-integration@weblate.org>, 2026.
+# Nolan <nolantw@users.noreply.hosted.weblate.org>, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: Warehouse VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2020-01-15 20:11+0200\n"
-"PO-Revision-Date: 2026-11-10 14:19+0000\n"
-"Last-Translator: Allan Nordhøy <kingu@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-02 11:53+0000\n"
+"Last-Translator: Nolan <nolantw@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Chinese (Traditional Han script) <https://hosted.weblate.org/"
 "projects/pypa/warehouse/zh_Hant/>\n"
 "Language: zh_Hant\n"
@@ -58,7 +59,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2026.12.1.dev0\n"
 "Generated-By: Babel 2.7.0\n"
 
 #: warehouse/views.py:160
@@ -102,7 +103,7 @@ msgstr "不允許 Null 字節。"
 msgid ""
 "Usernames are not the same as email addresses. Enter your username instead "
 "of your email address."
-msgstr ""
+msgstr "使用者名稱與電子郵件地址不同。請輸入您的使用者名稱，而非電子郵件地址。"
 
 #: warehouse/accounts/forms.py:99
 msgid "No user found with that username"
@@ -167,37 +168,29 @@ msgid ""
 msgstr "其他帳戶已使用此電子郵件地址。 請使用其他電子郵件。"
 
 #: warehouse/accounts/forms.py:468
-#, fuzzy, python-brace-format
-#| msgid "The email address isn't valid. Try again."
+#, python-brace-format
 msgid "Too many email addresses checked. Try again in ${time}."
-msgstr "電子郵件地址無效。 請再試一次。"
+msgstr "電子郵件地址檢查次數過多。請於 ${time} 後再試一次。"
 
 #: warehouse/accounts/forms.py:475
-#, fuzzy
-#| msgid "The email address isn't valid. Try again."
 msgid "Too many email addresses checked. Try again later."
-msgstr "電子郵件地址無效。 請再試一次。"
+msgstr "電子郵件地址檢查次數過多。請稍後再試一次。"
 
 #: warehouse/accounts/forms.py:550
-#, fuzzy
-#| msgid ""
-#| "You can't use an email address from this domain. Use a different email."
 msgid "You can't use a disposable email address. Use a different email."
-msgstr "您不能使用來自該網域的電子郵件地址。 請使用其他電子郵件。"
+msgstr "電子郵件地址檢查次數過多。請稍後再試一次。"
 
 #: warehouse/accounts/forms.py:585 warehouse/manage/forms.py:145
 msgid "The name is too long. Choose a name with 100 characters or less."
 msgstr "名稱太長了。請選擇不超過 100 個字的名稱。"
 
 #: warehouse/accounts/forms.py:590
-#, fuzzy
-#| msgid "Null bytes are not allowed."
 msgid "URLs are not allowed in the name field."
-msgstr "不允許 Null 字節。"
+msgstr "名稱欄位不允許包含網址。"
 
 #: warehouse/accounts/forms.py:600
 msgid "You must agree to the Terms of Service and Acceptable Use Policy."
-msgstr ""
+msgstr "您須同意服務條款與可接受使用政策。"
 
 #: warehouse/accounts/forms.py:688
 msgid "Invalid TOTP code."
@@ -216,22 +209,14 @@ msgid "Recovery code has been previously used."
 msgstr "重設碼已重新生成。"
 
 #: warehouse/accounts/forms.py:807
-#, fuzzy
-#| msgid "The email address isn't valid. Try again."
 msgid "The username isn't valid. Try again."
-msgstr "使用者名稱無效。 請再試一次。"
+msgstr "使用者名稱無效，請再試一次。"
 
 #: warehouse/accounts/views.py:121
-#, fuzzy
-#| msgid ""
-#| "There have been too many unsuccessful login attempts. You have been "
-#| "locked out for {}. Please try again later."
 msgid ""
 "There have been too many unsuccessful login attempts. You have been locked "
 "out for Please try again later."
-msgstr ""
-"登錄嘗試失敗的次數過多，請稍後再試。你被鎖在賬戶外面的時間已達 {}。請稍後再"
-"試。"
+msgstr "因登入失敗次數過多，您的登入功能已暫時鎖定。請稍後再試。"
 
 #: warehouse/accounts/views.py:141
 #, python-brace-format
@@ -271,37 +256,27 @@ msgid "Recovery code accepted. The supplied code cannot be used again."
 msgstr "重設碼已接受，提供的重設碼將無法再次使用。"
 
 #: warehouse/accounts/views.py:774
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "New user registration temporarily disabled. See https://pypi.org/"
-#| "help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "New user registration temporarily disabled. See ${docs_url} for details."
-msgstr ""
-"暫時不開放新的使用者註冊。詳情請見 https://pypi.org/help#admin-intervention。"
+msgstr "目前暫停受理新使用者註冊。詳細資訊請參閱 ${docs_url}。"
 
 #: warehouse/accounts/views.py:833
 #, python-brace-format
 msgid ""
 "Too many registration attempts from your network. Please try again in $"
 "{time}."
-msgstr ""
+msgstr "來自您的網路的註冊嘗試次數過多。請於 ${time} 後再試一次。"
 
 #: warehouse/accounts/views.py:841
-#, fuzzy
-#| msgid ""
-#| "There have been too many unsuccessful login attempts. You have been "
-#| "locked out for {}. Please try again later."
 msgid ""
 "Too many registration attempts from your network. Please try again later."
-msgstr ""
-"登錄嘗試失敗的次數過多，請稍後再試。你被鎖在賬戶外面的時間已達 {}。請稍後再"
-"試。"
+msgstr "來自您的網路的註冊嘗試次數過多。請稍後再試。"
 
 #: warehouse/accounts/views.py:899
 msgid ""
 "Too many password reset requests from your network. Please try again later."
-msgstr ""
+msgstr "來自您的網路的密碼重設請求次數過多。請稍後再試。"
 
 #: warehouse/accounts/views.py:996
 msgid "Expired token: request a new password reset link"
@@ -340,22 +315,16 @@ msgid "You have reset your password"
 msgstr "您已重置密碼"
 
 #: warehouse/accounts/views.py:1111
-#, fuzzy
-#| msgid "Expired token: request a new organization invitation"
 msgid "Expired token: please try to login again"
-msgstr "過期密鑰：請求新的組織邀請"
+msgstr "權杖已過期，請重新登入"
 
 #: warehouse/accounts/views.py:1113
-#, fuzzy
-#| msgid "Invalid token: user not found"
 msgid "Invalid token: please try to login again"
-msgstr "密鑰無效：找不到使用者"
+msgstr "權杖無效，請重新登入"
 
 #: warehouse/accounts/views.py:1119
-#, fuzzy
-#| msgid "Invalid token: not a collaboration invitation token"
 msgid "Invalid token: not a login confirmation token"
-msgstr "密鑰無效：不是協作邀請密鑰"
+msgstr "權杖無效：非登入確認權杖"
 
 #: warehouse/accounts/views.py:1134
 msgid "Invalid login attempt."
@@ -1325,11 +1294,9 @@ msgid "Password is strong"
 msgstr "密碼強度:"
 
 #: warehouse/static/js/warehouse/utils/timeago.js:22
-#, fuzzy
-#| msgid "Register"
 msgid "Yesterday"
 msgid_plural "About %1 days ago"
-msgstr[0] "建立帳戶"
+msgstr[0] "約 %1 天前"
 
 #: warehouse/static/js/warehouse/utils/timeago.js:26
 msgid "About an hour ago"
@@ -2369,7 +2336,7 @@ msgstr "在 %(title)s 上建立帳戶"
 msgid ""
 "Before creating an account on %(title)s, familiarize yourself with the "
 "following guidelines:"
-msgstr ""
+msgstr "在 %(title)s 建立帳戶之前，請先詳閱以下準則："
 
 #: warehouse/templates/accounts/register.html:26
 #, python-format
@@ -4522,7 +4489,7 @@ msgstr "釋出版本 %(version)s"
 
 #: warehouse/templates/includes/packaging/project-security.html:12
 msgid "Report project as malware"
-msgstr ""
+msgstr "將專案檢舉為惡意軟體"
 
 #: warehouse/templates/includes/packaging/project-security.html:16
 #, fuzzy

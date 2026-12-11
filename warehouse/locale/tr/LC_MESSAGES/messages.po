@@ -39,13 +39,15 @@
 # Çağıl <cgl@users.noreply.hosted.weblate.org>, 2026.
 # GitHub webhook <noreply-webhook-github-integration@weblate.org>, 2026.
 # Ege Akman <egeakman@users.noreply.hosted.weblate.org>, 2026.
+# Hasan Sezer Taşan <hasansezertasan@users.noreply.hosted.weblate.org>, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: Warehouse VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2020-01-15 20:11+0200\n"
-"PO-Revision-Date: 2026-11-12 14:39+0000\n"
-"Last-Translator: Ege Akman <egeakman@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-07 15:34+0000\n"
+"Last-Translator: Hasan Sezer Taşan "
+"<hasansezertasan@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Turkish <https://hosted.weblate.org/projects/pypa/warehouse/"
 "tr/>\n"
 "Language: tr\n"
@@ -53,7 +55,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 "Generated-By: Babel 2.7.0\n"
 
 #: warehouse/views.py:160
@@ -149,8 +151,6 @@ msgid "Your passwords don't match. Try again."
 msgstr "Parolalarınız eşleşmiyor. Tekrar deneyin."
 
 #: warehouse/accounts/forms.py:328
-#, fuzzy
-#| msgid "The email address isn't valid. Try again."
 msgid "The email address is too long. Try again."
 msgstr "E-posta adresi çok uzun. Tekrar deneyin."
 
@@ -189,12 +189,9 @@ msgid "Too many email addresses checked. Try again later."
 msgstr "E-posta adresi geçerli değil. Tekrar deneyin."
 
 #: warehouse/accounts/forms.py:550
-#, fuzzy
-#| msgid ""
-#| "You can't use an email address from this domain. Use a different email."
 msgid "You can't use a disposable email address. Use a different email."
 msgstr ""
-"Bu alan adından bir e-posta adresi kullanamazsınız. Başka bir e-posta "
+"Tek kullanımlık bir e-posta adresi kullanamazsınız. Başka bir e-posta "
 "kullanın."
 
 #: warehouse/accounts/forms.py:585 warehouse/manage/forms.py:145
@@ -203,10 +200,8 @@ msgstr ""
 "İsim çok uzun. En fazla 100 karakter olacak şekilde başka bir isim seçin."
 
 #: warehouse/accounts/forms.py:590
-#, fuzzy
-#| msgid "Double dashes are not allowed in the name"
 msgid "URLs are not allowed in the name field."
-msgstr "Ad içinde çift tire işareti kullanılamaz"
+msgstr "Ad içinde bağlantı kullanılamaz."
 
 #: warehouse/accounts/forms.py:600
 msgid "You must agree to the Terms of Service and Acceptable Use Policy."
