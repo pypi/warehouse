@@ -1131,9 +1131,9 @@ types-wtforms==3.3.0.20261201 \
     --hash=sha256:89b7c8f5344ddf69a431c8a5a08c51c85ef2534d35f1e340ada77c44623e0399 \
     --hash=sha256:8ec965bb79526fcff07ea4e46e2ba2792a8e87057451797c39a98e62619ee8f5
     # via -r requirements/lint.in
-types-zxcvbn==4.5.0.20261122 \
-    --hash=sha256:86b2e74354523d83bdb7d9bdf254bc2aeec9eaf4ae3d973ef5d722305ea01a1d \
-    --hash=sha256:c7a267afca68f5f4aa986e94f135061550b61ae1d0db2e90567cc3051ea414b0
+types-zxcvbn==4.5.0.20261204 \
+    --hash=sha256:5e7d699da5daff21a7e04ba929fa4b40e33d2776476889b3bf1620d15a8812d0 \
+    --hash=sha256:e6d4b734f029a2a26d78b4a2a939d2baf52baa8cd6da33896731cfec6aa981ac
     # via -r requirements/lint.in
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
