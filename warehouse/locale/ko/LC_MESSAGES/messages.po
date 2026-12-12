@@ -71,8 +71,8 @@ msgstr ""
 "Project-Id-Version: Warehouse VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2020-01-15 20:11+0200\n"
-"PO-Revision-Date: 2026-12-08 16:28+0000\n"
-"Last-Translator: sikky0005 <sikky555@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-11 18:21+0000\n"
+"Last-Translator: Junwon Lee <cpprhtn@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Korean <https://hosted.weblate.org/projects/pypa/warehouse/"
 "ko/>\n"
 "Language: ko\n"
@@ -80,7 +80,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "Generated-By: Babel 2.7.0\n"
 
 #: warehouse/views.py:160
@@ -480,46 +480,35 @@ msgid "You are now ${role} of the '${project_name}' project."
 msgstr "당신은 이제 '${project_name}' 프로젝트의 ${role} 역할 입니다."
 
 #: warehouse/accounts/views.py:1721
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "By registering, you agree to the <a href=\"%(tos)s\">PyPI Terms of "
-#| "Service</a>."
+#, python-brace-format
 msgid "Please review our updated <a href=\"${tos_url}\">Terms of Service</a>."
-msgstr ""
-"회원가입을 진행하면 <a href=\"%(tos)s\">PyPI 서비스 이용 약관</a>에 동의하는 "
-"것으로 간주됩니다."
+msgstr "업데이트된 <a href=\"${tos_url}\">서비스 이용 약관</a>을 확인해 주세요."
 
 #: warehouse/accounts/views.py:1948 warehouse/accounts/views.py:2242
 #: warehouse/manage/views/oidc_publishers.py:126
 #: warehouse/manage/views/organizations.py:1899
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "Trusted publishing is temporarily disabled. See https://pypi.org/"
-#| "help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "Trusted publishing is temporarily disabled. See ${docs_url} for details."
 msgstr ""
-"신규 사용자 등록이 불가능한 상태입니다. https://pypi.org/help#admin-"
-"intervention 에서 자세한 내용을 확인하세요."
+"신뢰 기반 배포(Trusted publishing) 기능이 일시적으로 비활성화되었습니다. "
+"자세한 내용은 ${docs_url}에서 확인하세요."
 
 #: warehouse/accounts/views.py:1975
 #: warehouse/manage/views/organizations.py:1928
 #, python-brace-format
 msgid "disabled. See ${docs_url} for details."
-msgstr ""
+msgstr "비활성화되었습니다. 자세한 내용은 ${docs_url}에서 확인하세요."
 
 #: warehouse/accounts/views.py:1997
 #: warehouse/manage/views/organizations.py:1950
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "You must have a verified email in order to register a pending trusted "
-#| "publisher. See https://pypi.org/help#openid-connect for details."
+#, python-brace-format
 msgid ""
 "You must have a verified email in order to register a pending trusted "
 "publisher. See ${docs_url} for details."
 msgstr ""
-"새로운 사용자 등록을 위해 확인된 이메일 계정이 필요합니다. 다음 사이트를 참조"
-"하세요. https://pypi.org/help#openid-connect ."
+"대기 중인 trusted publisher를 등록하려면 인증된 이메일이 있어야 합니다. "
+"자세한 내용은 ${docs_url}에서 확인하세요."
 
 #: warehouse/accounts/views.py:2024
 msgid "You can't register more than 3 pending trusted publishers at once."
@@ -557,17 +546,13 @@ msgstr ""
 
 #: warehouse/accounts/views.py:2089
 #: warehouse/manage/views/organizations.py:2047
-#, fuzzy
-#| msgid ""
-#| "This trusted publisher has already been registered. Please contact PyPI's "
-#| "admins if this wasn't intentional."
 msgid ""
 "A pending trusted publisher matching this configuration has already been "
 "registered for a different project name. Please contact PyPI's admins if "
 "this wasn't intentional."
 msgstr ""
-"이 신뢰할 수 있는 공급자는 이미 등록되었습니다. 이러한 시도가 의도한 것이 아"
-"니라면, PyPI 관리자에게 연락하십시오."
+"이 구성과 일치하는 pending trusted publisher가 이미 다른 프로젝트 이름으로 "
+"등록되어 있습니다. 의도한 작업이 아니라면 PyPI 관리자에게 문의하세요."
 
 #: warehouse/accounts/views.py:2112
 #: warehouse/manage/views/organizations.py:2071
@@ -592,10 +577,8 @@ msgid "Specify an association ID"
 msgstr "연결 ID를 지정해 주세요"
 
 #: warehouse/manage/forms.py:311
-#, fuzzy
-#| msgid "Publisher must be specified by ID"
 msgid "Association must be specified by ID"
-msgstr "사용자는 ID로 지정해야 합니다"
+msgstr "Association은 ID(식별자)로 지정해야 합니다."
 
 #: warehouse/manage/forms.py:329
 msgid "No account association with given ID"
@@ -693,12 +676,11 @@ msgstr ""
 "너무 자세히 알 필요 없어요 :), 사용법 설명은 1024자 이하로 작성해주세요."
 
 #: warehouse/manage/forms.py:793
-#, fuzzy, python-brace-format
-#| msgid "You have already submitted the maximum number of "
+#, python-brace-format
 msgid ""
 "You have already submitted the maximum number of Organization requests ($"
 "{count})."
-msgstr "제출횟수가 이미 최대입니다. "
+msgstr "Organization 요청 제출 횟수가 이미 최대(${count}회)입니다."
 
 #: warehouse/manage/forms.py:826
 msgid "Choose a team name with 50 characters or less."
@@ -758,14 +740,11 @@ msgstr "잘못된 자격 증명입니다. 다시 한 번 시도해 보세요"
 #: warehouse/manage/views/__init__.py:1366
 #: warehouse/manage/views/__init__.py:1702
 #: warehouse/manage/views/__init__.py:1831
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "Project deletion temporarily disabled. See https://pypi.org/help#admin-"
-#| "intervention for details."
+#, python-brace-format
 msgid "Project deletion temporarily disabled. See ${docs_url} for details."
 msgstr ""
-"프로젝트 삭제가 일시적으로 비활성화되었습니다. https://pypi.org/help#admin-"
-"intervention에서 자세한 내용을 확인하세요."
+"프로젝트 삭제가 일시적으로 비활성화되었습니다. 자세한 내용은 ${docs_url}에서 "
+"확인하세요."
 
 #: warehouse/manage/views/__init__.py:1386
 msgid ""
@@ -798,7 +777,7 @@ msgstr "릴리즈 버전을 삭제할 수 없습니다. "
 #: warehouse/manage/views/__init__.py:1755
 msgid ""
 "Could not delete release - acknowledge all of the consequences to continue"
-msgstr ""
+msgstr "릴리스를 삭제할 수 없습니다 - 계속하려면 모든 영향을 확인하고 동의하세요."
 
 #: warehouse/manage/views/__init__.py:1856
 msgid "Could not find file"
@@ -871,10 +850,9 @@ msgstr "만료된 '${username}'의 초대장이 삭제되었습니다."
 
 #: warehouse/manage/views/__init__.py:2364
 #: warehouse/manage/views/organizations.py:1301
-#, fuzzy, python-brace-format
-#| msgid "Expired invitation for '${username}' deleted."
+#, python-brace-format
 msgid "Invalid invitation for '${username}' deleted."
-msgstr "만료된 '${username}'의 초대장이 삭제되었습니다."
+msgstr "유효하지 않은 '${username}' 사용자명의 초대장이 삭제되었습니다."
 
 #: warehouse/manage/views/__init__.py:2369
 #: warehouse/manage/views/organizations.py:1306
@@ -885,130 +863,118 @@ msgstr "'${username}'의 초대가 취소되었습니다."
 #: warehouse/manage/views/account_associations.py:66
 #: warehouse/manage/views/account_associations.py:211
 msgid "Invalid OAuth state - possible CSRF attack"
-msgstr ""
+msgstr "유효하지 않은 OAuth 상태값입니다 - CSRF 공격 가능성이 있습니다."
 
 #: warehouse/manage/views/account_associations.py:76
 #, python-brace-format
 msgid "GitHub OAuth failed: ${error}"
-msgstr ""
+msgstr "GitHub OAuth 실패: ${error}"
 
 #: warehouse/manage/views/account_associations.py:86
 msgid "No authorization code received from GitHub"
-msgstr ""
+msgstr "GitHub에서 인증 코드를 받지 못했습니다."
 
 #: warehouse/manage/views/account_associations.py:135
 #, python-brace-format
 msgid "Successfully connected GitHub account @${username}"
-msgstr ""
+msgstr "GitHub 계정 @${username} 연결이 완료되었습니다."
 
 #: warehouse/manage/views/account_associations.py:144
 #, python-brace-format
 msgid "Failed to connect GitHub account: ${error}"
-msgstr ""
+msgstr "GitHub 계정 연결 실패: ${error}"
 
 #: warehouse/manage/views/account_associations.py:154
 msgid "An unexpected error occurred while connecting your GitHub account"
-msgstr ""
+msgstr "GitHub 계정 연결 중 예기치 않은 오류가 발생했습니다."
 
 #: warehouse/manage/views/account_associations.py:221
 #, python-brace-format
 msgid "GitLab OAuth failed: ${error}"
-msgstr ""
+msgstr "GitLab OAuth 실패: ${error}"
 
 #: warehouse/manage/views/account_associations.py:231
 msgid "No authorization code received from GitLab"
-msgstr ""
+msgstr "GitLab에서 인증 코드를 받지 못했습니다."
 
 #: warehouse/manage/views/account_associations.py:281
 #, python-brace-format
 msgid "Successfully connected GitLab account @${username}"
-msgstr ""
+msgstr "GitLab 계정 @${username} 연결이 완료되었습니다."
 
 #: warehouse/manage/views/account_associations.py:290
 #, python-brace-format
 msgid "Failed to connect GitLab account: ${error}"
-msgstr ""
+msgstr "GitLab 계정 연결 실패: ${error}"
 
 #: warehouse/manage/views/account_associations.py:300
 msgid "An unexpected error occurred while connecting your GitLab account"
-msgstr ""
+msgstr "GitLab 계정 연결 중 예기치 않은 오류가 발생했습니다."
 
 #: warehouse/manage/views/account_associations.py:365
 #, python-brace-format
 msgid "Removed ${service} account @${username}"
-msgstr ""
+msgstr "${service} 계정 @${username} 연결을 해제했습니다."
 
 #: warehouse/manage/views/account_associations.py:372
-#, fuzzy
-#| msgid "Account associations"
 msgid "Failed to remove account association"
-msgstr "계정 연계"
+msgstr "계정 연결 제거에 실패했습니다."
 
 #: warehouse/manage/views/oidc_publishers.py:185
-#, fuzzy
-#| msgid "The trusted publisher could not be registered"
 msgid "The trusted publisher could not be constrained"
-msgstr "신뢰할 수 있는 공급자가 등록될 수 없습니다"
+msgstr "검증된 게시자에 제약 조건을 적용할 수 없습니다"
 
 #: warehouse/manage/views/oidc_publishers.py:300
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "GitHub-based trusted publishing is temporarily disabled. See https://"
-#| "pypi.org/help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "GitHub-based trusted publishing is temporarily disabled. See ${docs_url} for "
 "details."
 msgstr ""
-"GitHub을 기반으로 하는 새 사용자 등록이 잠시 불가능한 상태입니다. https://"
-"pypi.org/help#admin-intervention 에서 자세한 내용을 확인하세요."
+"GitHub 기반 검증된 게시가 일시적으로 비활성화되었습니다. 자세한 내용은 $"
+"{docs_url}을(를) 참고하세요."
 
 #: warehouse/manage/views/oidc_publishers.py:421
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "GitLab-based trusted publishing is temporarily disabled. See https://"
-#| "pypi.org/help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "GitLab-based trusted publishing is temporarily disabled. See ${docs_url} for "
 "details."
 msgstr ""
-"GitLab을 기반으로 하는 새 사용자 등록이 잠시 불가능한 상태입니다. https://"
-"pypi.org/help#admin-intervention 에서 자세한 내용을 확인하세요."
+"GitLab 기반 검증된 게시가 일시적으로 비활성화되었습니다. 자세한 내용은 $"
+"{docs_url}을(를) 참고하세요."
 
 #: warehouse/manage/views/oidc_publishers.py:543
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "Google-based trusted publishing is temporarily disabled. See https://"
-#| "pypi.org/help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "Google-based trusted publishing is temporarily disabled. See ${docs_url} for "
 "details."
 msgstr ""
-"Google 을 기반으로 하는 신뢰할 수 있는 게시가 잠시 불가능한 상태입니다. "
-"https://pypi.org/help#admin-intervention 에서 자세한 내용을 확인하세요."
+"Google 기반 검증된 게시가 일시 중단되었습니다. 자세한 내용은 ${docs_url}에서 "
+"확인하세요."
 
 #: warehouse/manage/views/oidc_publishers.py:660
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "ActiveState-based trusted publishing is temporarily disabled. See https://"
-#| "pypi.org/help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "ActiveState-based trusted publishing is temporarily disabled. See $"
 "{docs_url} for details."
 msgstr ""
-"ActiveState를 기반으로 하는 새 사용자 등록이 잠시 불가능한 상태입니다. "
-"https://pypi.org/help#admin-intervention 에서 자세한 내용을 확인하세요."
+"ActiveState 기반 검증된 게시가 일시 중단되었습니다. 자세한 내용은 ${docs_url}"
+"에서 확인하세요."
 
 #: warehouse/manage/views/organizations.py:704
 msgid ""
 "This organization is deactivated. To reactivate it, email "
 "support+orgs@pypi.org."
 msgstr ""
+"이 조직은 비활성화되었습니다. 다시 활성화하려면 support+orgs@pypi.org로 "
+"이메일을 보내세요."
 
 #: warehouse/manage/views/organizations.py:970
 msgid ""
 "This organization has created too many new projects recently. Try again "
 "later."
 msgstr ""
+"이 조직이 최근에 생성한 새 프로젝트 수가 한도를 초과했습니다. 나중에 다시 "
+"시도해 주세요."
 
 #: warehouse/manage/views/organizations.py:978
 #, python-brace-format
@@ -1016,6 +982,8 @@ msgid ""
 "This organization has created too many new projects recently. Try again in $"
 "{time}."
 msgstr ""
+"이 조직에서 최근에 새 프로젝트를 너무 많이 생성했습니다. ${time} 후에 다시 "
+"시도하세요."
 
 #: warehouse/manage/views/organizations.py:1027
 #, python-brace-format
@@ -1035,7 +1003,7 @@ msgstr ""
 
 #: warehouse/manage/views/organizations.py:1067
 msgid "Cannot invite new member. Organization is not in good standing."
-msgstr ""
+msgstr "새 구성원을 초대할 수 없습니다. 조직의 상태가 양호하지 않습니다."
 
 #: warehouse/manage/views/organizations.py:1235
 #: warehouse/manage/views/organizations.py:1279
@@ -1051,6 +1019,8 @@ msgid ""
 "You already have 3 pending trusted publishers for this organization. Remove "
 "one before adding another."
 msgstr ""
+"이 조직에 이미 대기 중인 검증된 게시자가 3개 있습니다. 다른 항목을 추가하기 "
+"전에 하나를 제거하세요."
 
 #: warehouse/oidc/forms/_core.py:34 warehouse/oidc/forms/_core.py:45
 #: warehouse/oidc/forms/gitlab.py:57 warehouse/oidc/forms/gitlab.py:61
@@ -1187,27 +1157,27 @@ msgstr "워크플로우 파일명에는 경로가 포함되지 않고 파일 이
 
 #: warehouse/oidc/forms/github.py:153
 msgid "Environment name is too long (maximum is 255 characters)"
-msgstr ""
+msgstr "Environment 이름이 너무 깁니다(최대 255자)"
 
 #: warehouse/oidc/forms/github.py:158
 msgid "Environment name may not start with whitespace"
-msgstr ""
+msgstr "Environment 이름은 공백으로 시작할 수 없습니다"
 
 #: warehouse/oidc/forms/github.py:163
 msgid "Environment name may not end with whitespace"
-msgstr ""
+msgstr "Environment 이름은 공백으로 끝날 수 없습니다"
 
 #: warehouse/oidc/forms/github.py:169
 msgid ""
 "Environment name must not contain non-printable characters or the characters "
 "\"'\", \"\"\", \"`\", \",\", \";\", \"\\\""
 msgstr ""
+"Environment 이름에는 출력할 수 없는 문자나 \"'\", '\"', \"\", \",\", \":\", "
+"\";\", \"\" 문자가 포함될 수 없습니다`"
 
 #: warehouse/oidc/forms/gitlab.py:23
-#, fuzzy
-#| msgid "Workflow name must end with .yml or .yaml"
 msgid "Name ends with .git or .atom"
-msgstr "워크플로우 이름은 .yml 혹은 .yaml 로 끝나야 합니다"
+msgstr ".git 또는 .atom으로 끝나야 합니다"
 
 #: warehouse/oidc/forms/gitlab.py:38
 msgid "Specify GitLab namespace (username or group/subgroup)"
@@ -1218,10 +1188,8 @@ msgid "Invalid GitLab username or group/subgroup name."
 msgstr "잘못된 깃랩 사용자명 또는 그룹/하위그룹 이름입니다."
 
 #: warehouse/oidc/forms/gitlab.py:70
-#, fuzzy
-#| msgid "Top-level pipeline file path"
 msgid "Specify top-level pipeline file path"
-msgstr "최상위 파이프라인 파일 경로"
+msgstr "최상위 파이프라인 파일 경로 지정"
 
 #: warehouse/oidc/forms/gitlab.py:79
 msgid "Invalid environment name"
@@ -1229,38 +1197,32 @@ msgstr "잘못된 환경 이름입니다"
 
 #: warehouse/oidc/forms/gitlab.py:86
 msgid "Choose GitLab issuer URL"
-msgstr ""
+msgstr "GitLab 발급자 URL 선택"
 
 #: warehouse/oidc/forms/gitlab.py:113
-#, fuzzy
-#| msgid "Workflow name must end with .yml or .yaml"
 msgid "Top-level pipeline file path must end with .yml or .yaml"
-msgstr "워크플로우 이름은 .yml 혹은 .yaml 로 끝나야 합니다"
+msgstr "최상위 파이프라인 파일 경로는 .yml 또는 .yaml로 끝나야 합니다"
 
 #: warehouse/oidc/forms/gitlab.py:117
-#, fuzzy
-#| msgid "Top-level pipeline file path"
 msgid "Top-level pipeline file path cannot start or end with /"
-msgstr "최상위 파이프라인 파일 경로"
+msgstr "최상위 파이프라인 파일 경로는 /로 시작하거나 끝날 수 없습니다"
 
 #: warehouse/packaging/forms.py:17
 msgid "Provide an Inspector link to specific lines of code."
-msgstr ""
+msgstr "특정 코드 줄로 이동하는 Inspector 링크를 제공하세요."
 
 #: warehouse/packaging/views.py:361
 msgid "Your report has been recorded. Thank you for your help."
-msgstr ""
+msgstr "신고가 접수되었습니다. 도움 주셔서 감사합니다."
 
 #: warehouse/static/js/warehouse/controllers/clipboard_controller.js:50
 msgid "Copied"
-msgstr ""
+msgstr "복사"
 
 #: warehouse/static/js/warehouse/controllers/filter_list_controller.js:548
 #: warehouse/templates/includes/packaging/project-security.html:197
-#, fuzzy
-#| msgid "Copy a direct link to the current filters"
 msgid "No files match the current filters."
-msgstr "현재 검색 조건에 직접 링크 복사"
+msgstr "현재 검색 조건과 일치하는 파일이 없습니다."
 
 #: warehouse/static/js/warehouse/controllers/filter_list_controller.js:554
 msgid "Showing %1 of %2 file."
