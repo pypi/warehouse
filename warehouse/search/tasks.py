@@ -65,8 +65,13 @@ def _project_docs(db, project_name: str | None = None):
         .filter(
             Release.yanked.is_(False),
             Release.files.any(),
-            # Filter by project_name if provided
-            Project.name == project_name if project_name else text("TRUE"),
+            # Filter by project_name if provided. Callers pass a normalized
+            # name, so match against the normalized column.
+            (
+                Project.normalized_name == func.normalize_pep426_name(project_name)
+                if project_name
+                else text("TRUE")
+            ),
             # Don't index archived/quarantined projects
             or_(
                 Project.lifecycle_status.notin_(
