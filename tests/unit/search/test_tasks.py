@@ -115,6 +115,33 @@ def test_single_project_doc(db_session):
     ]
 
 
+def test_single_project_doc_normalized_name(db_session):
+    project = ProjectFactory.create(name="My.Example_Project")
+    release = ReleaseFactory.create(project=project, version="1.0")
+    release.files = [
+        FileFactory.create(
+            release=release,
+            filename=f"{project.name}-{release.version}.tar.gz",
+            python_version="source",
+        )
+    ]
+
+    # Both the after-commit hook and the admin reindex view hand the task a
+    # normalized name, which for this project is not its display name.
+    assert project.normalized_name != project.name
+    assert list(_project_docs(db_session, project_name=project.normalized_name)) == [
+        {
+            "_id": project.normalized_name,
+            "_source": {
+                "created": project.created,
+                "name": project.name,
+                "normalized_name": project.normalized_name,
+                "description": release.description.raw,
+            },
+        }
+    ]
+
+
 def test_project_docs_empty(db_session):
     projects = ProjectFactory.create_batch(2)
     releases = {
