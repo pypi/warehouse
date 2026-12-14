@@ -289,6 +289,7 @@ def test_includeme(mocker):
             domain=warehouse,
         ),
         mocker.call("admin.project.list", "/admin/projects/", domain=warehouse),
+        mocker.call("admin.file_removals", "/admin/file-removals/", domain=warehouse),
         mocker.call(
             "admin.project.detail",
             "/admin/projects/{project_name}/",

@@ -65,7 +65,7 @@ from warehouse.utils.scanner import YaraMatch
 from ...common.db.accounts import EmailFactory, UserFactory
 from ...common.db.classifiers import ClassifierFactory
 from ...common.db.macaroons import MacaroonFactory
-from ...common.db.oidc import GitHubPublisherFactory
+from ...common.db.oidc import ActiveStatePublisherFactory, GitHubPublisherFactory
 from ...common.db.organizations import (
     OrganizationFactory,
     OrganizationProjectFactory,
@@ -1090,6 +1090,48 @@ class TestIsDuplicateFile:
 
 
 class TestFileUpload:
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_record_publisher_binding(
+        self, pyramid_config, db_request, storage_service, monkeypatch, enabled
+    ):
+        project = ProjectFactory.create()
+        publisher = ActiveStatePublisherFactory.create(projects=[project])
+        if enabled:
+            monkeypatch.setitem(
+                db_request.registry.settings, "file_removal.record_publisher", "1"
+            )
+        db_request.oidc_publisher = publisher
+        db_request.oidc_claims = SignedClaims({})
+        db_request.user_agent = "warehouse-tests/6.6.6"
+        db_request.user = None
+        pyramid_config.testing_securitypolicy(
+            identity=PublisherTokenContext(publisher, db_request.oidc_claims)
+        )
+        filename = project.normalized_name.replace("-", "_") + "-1.0.tar.gz"
+        db_request.POST = MultiDict(
+            {
+                "metadata_version": "1.2",
+                "name": project.name,
+                "version": "1.0",
+                "filetype": "sdist",
+                "md5_digest": _TAR_GZ_PKG_MD5,
+                "content": _content_field(
+                    filename=filename,
+                    file=io.BytesIO(_TAR_GZ_PKG_TESTDATA),
+                    type="application/tar",
+                ),
+            }
+        )
+        db_request.find_service = lambda svc, name=None, context=None: {
+            IFileStorage: storage_service,
+        }.get(svc)
+        assert legacy.file_upload(db_request).status_code == 200
+        event = (
+            db_request.db.query(File.Event).filter_by(tag=EventTag.File.FileAdd).one()
+        )
+        assert ("publisher_binding_v1" in event.additional) is enabled
+        assert publisher.actor_id not in str(event.additional)
+
     @pytest.mark.parametrize("version", ["2", "3", "-1", "0", "dog", "cat"])
     def test_fails_invalid_version(self, pyramid_config, pyramid_request, version):
         pyramid_request.POST["protocol_version"] = version

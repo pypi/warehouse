@@ -71,6 +71,7 @@ from warehouse.packaging.models import (
     added_late,
 )
 from warehouse.packaging.tasks import sync_file_to_cache, update_bigquery_release_files
+from warehouse.packaging.upload_binding import publisher_event_fields
 from warehouse.rate_limiting.interfaces import RateLimiterException
 from warehouse.utils import readme, scanner, zipfiles
 from warehouse.utils.release import strip_keywords
@@ -1774,6 +1775,9 @@ def file_upload(request):
                 ),
                 "project_id": str(project.id),
                 "uploaded_via_trusted_publisher": bool(request.oidc_publisher),
+                **publisher_event_fields(
+                    request, project.id, file_, attested=bool(attestations)
+                ),
             },
         )
 

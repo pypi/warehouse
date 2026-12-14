@@ -1,0 +1,72 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "admin/base.html" %}
+{% block title %}File removals{% endblock %}
+{% block breadcrumb %}
+  <li class="breadcrumb-item active">File removals</li>
+{% endblock %}
+{% block content %}
+  <p>Approval queues permanent removal of this distribution and its metadata from PyPI hosting. Check the original project and requester before approving. Pinned installations may break.</p>
+  {% for item in removals %}
+    <section class="card">
+      <div class="card-header">
+        <h3 class="card-title">{{ item.project_name }} · <code>{{ item.filename }}</code></h3>
+      </div>
+      <div class="card-body">
+        <p>Requested {{ item.created }} UTC by <code>{{ item.requester_id }}</code></p>
+        <dl>
+          <dt>Project ID</dt>
+          <dd>{{ item.project_id }}</dd>
+          <dt>File ID</dt>
+          <dd>{{ item.file_id }}</dd>
+          {% if item.publisher_id %}
+            <dt>Verified historical Trusted Publisher</dt>
+            <dd><code>{{ item.publisher_id }}</code></dd>
+            <dd>The requester held a direct Owner role at submission.</dd>
+            {% if item.recorded %}
+              <dd>Warehouse recorded this authenticated publisher at upload. No signed attestation was available.</dd>
+            {% else %}
+              <dd>Verified a signed PyPI publish attestation.</dd>
+            {% endif %}
+          {% endif %}
+          <dt>BLAKE2b-256</dt>
+          <dd><code>{{ item.digest }}</code></dd>
+        </dl>
+        {% if item.state == "pending" %}
+          {% if item.requester_id == request.user.id %}
+            <p>A different administrator must review your request.</p>
+          {% else %}
+            <form method="post" action="{{ request.route_path('admin.file_removals') }}">
+              <input type="hidden" name="csrf_token" value="{{ request.session.get_csrf_token() }}">
+              <input type="hidden" name="request_id" value="{{ item.id }}">
+              <label for="confirm-{{ item.id }}">Type the exact filename to confirm your decision</label>
+              <input class="form-control" id="confirm-{{ item.id }}" name="filename" autocomplete="off" required>
+              <label class="my-3">
+                <input type="checkbox" name="verified" value="yes">
+                I verified ownership, scope, dependency impact and retention clearance for approval.
+              </label>
+              <div>
+                <button class="btn btn-danger" name="decision" value="approve">Approve removal</button>
+                <button class="btn btn-outline-secondary" name="decision" value="decline">Decline</button>
+              </div>
+            </form>
+          {% endif %}
+        {% else %}
+          <p>Reviewed by {{ item.reviewer_id }} at {{ item.reviewed }} UTC</p>
+          {% if item.state == "blocked" or (item.state == "running" and item.attempts >= max_attempts and item.retry_at <= current_time) %}
+            <strong>Verification failed. Operator investigation required.</strong>
+          {% else %}
+            <strong>{{ item.state|capitalize }}</strong>
+            {% if item.completed %} · {{ item.completed }} UTC{% endif %}
+            {% if item.attempts %} · Attempts {{ item.attempts }}{% endif %}
+          {% endif %}
+        {% endif %}
+      </div>
+    </section>
+  {% else %}
+    <p>No file removal requests.</p>
+  {% endfor %}
+  <nav aria-label="File removal pages">
+    {% if page > 1 %}<a href="?page={{ page - 1 }}">Previous</a>{% endif %}
+    {% if more %}<a href="?page={{ page + 1 }}">Next</a>{% endif %}
+  </nav>
+{% endblock %}

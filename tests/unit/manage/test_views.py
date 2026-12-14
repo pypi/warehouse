@@ -3737,6 +3737,31 @@ class TestManageProjectRelease:
             recipient_role="Owner",
         )
 
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_failed_removal_request_preserves_file(
+        self, project_request, release, monkeypatch, enabled
+    ):
+        file = FileFactory.create(
+            release=release, filename="example-1.0.tar.gz", path="legacy"
+        )
+        if enabled:
+            monkeypatch.setitem(
+                project_request.registry, "file_removal.factory", object()
+            )
+        project_request.POST.update(
+            {
+                "confirm_project_name": release.project.name,
+                "file_id": str(file.id),
+                "request_removal": "yes",
+                **dict.fromkeys(DELETE_FILE_ACKNOWLEDGMENTS, "on"),
+            }
+        )
+        view = views.ManageProjectRelease(release, project_request)
+        assert isinstance(view.delete_project_release_file(), HTTPSeeOther)
+        project_request.db.flush()
+        assert project_request.db.get(File, file.id) is file
+        assert project_request.session.flash.call_args.kwargs["queue"] == "error"
+
     def test_delete_project_release_file_no_confirm(
         self, project_request, release, mocker
     ):

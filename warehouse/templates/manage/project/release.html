@@ -120,6 +120,18 @@
                         <strong>{% trans %}Filename:{% endtrans %}</strong> <code>{{ file.filename }}</code>
                       </p>
                       {{ delete_file_acknowledgments(file.filename) }}
+                      {% if "file_removal.factory" in request.registry %}
+                        <fieldset>
+                          <legend>{% trans %}Direct downloads (optional){% endtrans %}</legend>
+                          <label>
+                            <input type="checkbox" name="request_removal" value="yes">
+                            {% trans %}Ask PyPI staff to remove this file and its metadata from public file hosting.{% endtrans %}
+                          </label>
+                          <p>
+                            {% trans %}Deletion removes the index entry now. Direct downloads may still work until staff approve and complete the request. This can break pinned installs. Copies on independent mirrors may remain.{% endtrans %}
+                          </p>
+                        </fieldset>
+                      {% endif %}
                     {% endset %}
                   </li>
                 {% endif %}

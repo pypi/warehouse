@@ -15,6 +15,8 @@ from warehouse.packaging.interfaces import (
     ISimpleStorage,
 )
 from warehouse.packaging.models import File, Project, Release, Role
+from warehouse.packaging.removal_history import UploadEvidence  # noqa: F401
+from warehouse.packaging.removals import queue_removals
 from warehouse.packaging.services import project_service_factory
 from warehouse.packaging.tasks import (
     check_file_cache_tasks_outstanding,
@@ -198,6 +200,12 @@ def includeme(config):
     )
 
     config.add_periodic_task(crontab(minute="*/1"), check_file_cache_tasks_outstanding)
+
+    if backend := config.registry.settings.get("file_removal.backend"):
+        config.registry["file_removal.factory"] = config.maybe_dotted(backend)
+        config.add_periodic_task(crontab(minute="*/1"), queue_removals)
+        if history := config.registry.settings.get("file_removal.history"):
+            config.registry["file_removal.history"] = config.maybe_dotted(history)
 
     # Sync S3 to B2
     config.add_periodic_task(crontab(minute="*/15"), reconcile_file_storages)

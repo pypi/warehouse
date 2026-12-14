@@ -67,7 +67,10 @@ def _copy_file_to_cache(archive_storage, cache_storage, path):
     ),
 )
 def sync_file_to_cache(request, file_id):
-    file = request.db.get(File, file_id)
+    # Serialize a refill with index deletion, as in reconcile_file_storages.
+    # Once a removal request commits, a queued refill must see a missing row.
+    lock = {"of": File} if "file_removal.factory" in request.registry else None
+    file = request.db.get(File, file_id, with_for_update=lock)
 
     if file and not file.cached:
         archive_storage = request.find_service(IFileStorage, name="archive")

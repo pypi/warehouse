@@ -127,6 +127,7 @@ nav:
       - Overview: security/index.md
       - Security Policy Flow: security/security-policy-flow.md
       - Token Scanning: development/token-scanning.md
+      - File removal requests: security/file-removals.md
       - Attestation Internals: security/attestation-internals.md
   - API Reference:
       - Overview: api-reference/index.md

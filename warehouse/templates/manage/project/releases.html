@@ -172,6 +172,61 @@
   {% trans project_name=project.name %}Manage '{{ project_name }}' releases{% endtrans %}
 {% endblock %}
 {% block main %}
+  {% if history_available %}
+    <details class="callout-block">
+      <summary>{% trans %}Request removal of an already deleted file{% endtrans %}</summary>
+      <p>
+        {% trans %}Use the original file ID verified by support. Staff will review the request before removing the file and its metadata from PyPI hosting. This can break pinned installs. Independent mirrors may retain copies.{% endtrans %}
+      </p>
+      <form method="post"
+            action="{{ request.route_path('manage.project.file_removal', project_name=project.normalized_name) }}">
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ request.session.get_csrf_token() }}">
+        <label for="historical-file-id">{% trans %}Original file ID{% endtrans %}</label>
+        <input type="text"
+               name="historical_file_id"
+               id="historical-file-id"
+               maxlength="36"
+               required>
+        <button type="submit" class="button button--primary">{% trans %}Request review{% endtrans %}</button>
+      </form>
+    </details>
+  {% endif %}
+  {% if removals %}
+    <h2>{% trans %}File removal requests{% endtrans %}</h2>
+    <p>{% trans %}Showing up to 50 recent requests. Completed requests apply to PyPI hosting only.{% endtrans %}</p>
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">{% trans %}File{% endtrans %}</th>
+          <th scope="col">{% trans %}Requested{% endtrans %}</th>
+          <th scope="col">{% trans %}Status{% endtrans %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for removal in removals %}
+          <tr>
+            <th scope="row"><code>{{ removal.filename }}</code></th>
+            <td>{{ humanize(removal.created) }}</td>
+            <td>
+              {% if removal.state == "pending" %}
+                {% trans %}Awaiting review{% endtrans %}
+              {% elif removal.state == "declined" %}
+                {% trans %}Declined{% endtrans %}
+              {% elif removal.state == "complete" %}
+                {% trans %}Removed from PyPI hosting{% endtrans %}
+              {% elif removal.state == "blocked" %}
+                {% trans %}Further review required{% endtrans %}
+              {% else %}
+                {% trans %}Approved, awaiting confirmation{% endtrans %}
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
   {% set releases = project.active_releases %}
   {% if releases %}
     <h2>

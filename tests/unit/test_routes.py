@@ -458,6 +458,13 @@ def test_routes(warehouse, mocker):
             domain=warehouse,
         ),
         mocker.call(
+            "manage.project.file_removal",
+            "/manage/project/{project_name}/file-removal/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        mocker.call(
             "manage.project.release",
             "/manage/project/{project_name}/release/{version}/",
             factory="warehouse.packaging.models:ProjectFactory",

@@ -174,6 +174,13 @@
             </a>
           </li>
           {% endif %}
+          {% if "file_removal.factory" in request.registry and has_root_permission(request, Permissions.AdminProjectsDelete) %}
+          <li class="nav-item">
+            <a href="{{ request.route_path('admin.file_removals') }}" class="nav-link">
+              <i class="fa fa-file nav-icon"></i> <p>File removals</p>
+            </a>
+          </li>
+          {% endif %}
           {% if can_read_sidebar %}
           <li class="nav-item">
             <a href="{{ request.route_path('admin.journals.list') }}" class="nav-link">

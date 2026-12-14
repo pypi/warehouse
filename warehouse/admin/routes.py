@@ -296,6 +296,7 @@ def includeme(config):
 
     # Project related Admin pages
     config.add_route("admin.project.list", "/admin/projects/", domain=warehouse)
+    config.add_route("admin.file_removals", "/admin/file-removals/", domain=warehouse)
     config.add_route(
         "admin.project.detail",
         "/admin/projects/{project_name}/",

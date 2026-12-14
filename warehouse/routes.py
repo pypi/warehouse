@@ -496,6 +496,13 @@ def includeme(config):
         domain=warehouse,
     )
     config.add_route(
+        "manage.project.file_removal",
+        "/manage/project/{project_name}/file-removal/",
+        factory="warehouse.packaging.models:ProjectFactory",
+        traverse="/{project_name}",
+        domain=warehouse,
+    )
+    config.add_route(
         "manage.project.release",
         "/manage/project/{project_name}/release/{version}/",
         factory="warehouse.packaging.models:ProjectFactory",

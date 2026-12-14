@@ -67,6 +67,7 @@ sentry-sdk
 # TODO: 0.0.30 adds CircleCIPublisher to the Publisher union, which the
 # exhaustive match in warehouse/attestations/models.py has no arm for.
 pypi-attestations<0.0.30
+sigstore>=4.5.1,<5
 sqlalchemy[asyncio]
 stdlib-list
 stripe

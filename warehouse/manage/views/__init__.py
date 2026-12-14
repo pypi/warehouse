@@ -110,6 +110,7 @@ from warehouse.packaging.models import (
     RoleInvitation,
     RoleInvitationStatus,
 )
+from warehouse.packaging.removals import FileRemoval, request_historical_removal
 from warehouse.rate_limiting import IRateLimiter
 from warehouse.utils import otp
 from warehouse.utils.http import is_safe_url
@@ -1470,7 +1471,54 @@ def manage_project_releases(project, request):
         packagetype_to_count[packagetype] = count
         packagetype_to_count["total"] += count
 
-    return {"project": project, "version_to_file_counts": version_to_file_counts}
+    result = {"project": project, "version_to_file_counts": version_to_file_counts}
+    if "file_removal.factory" in request.registry and request.has_permission(
+        Permissions.ProjectsWrite, project
+    ):
+        result["removals"] = (
+            request.db.query(FileRemoval)
+            .filter_by(project_id=project.id)
+            .order_by(FileRemoval.created.desc())
+            .limit(50)
+            .all()
+        )
+        result["history_available"] = "file_removal.history" in request.registry
+    return result
+
+
+@view_config(
+    route_name="manage.project.file_removal",
+    context=Project,
+    request_method="POST",
+    uses_session=True,
+    require_csrf=True,
+    require_methods=False,
+    permission=Permissions.ProjectsWrite,
+    has_translations=True,
+    require_reauth=True,
+)
+def request_deleted_file_removal(project, request):
+    if "file_removal.history" not in request.registry:
+        raise HTTPNotFound
+    file_id = parse_uuid(request.POST.get("historical_file_id"))
+    if (
+        not file_id
+        or request.flags.enabled(AdminFlagValue.DISALLOW_DELETION)
+        or not request_historical_removal(request, project, file_id)
+    ):
+        request.session.flash(
+            request._(
+                "Could not verify a new request. Check the file ID with support."
+            ),
+            queue="error",
+        )
+    else:
+        request.session.flash(
+            request._("Your file removal request awaits staff review."), queue="success"
+        )
+    return HTTPSeeOther(
+        request.route_path("manage.project.releases", project_name=project.name)
+    )
 
 
 @view_defaults(
@@ -1875,6 +1923,16 @@ class ManageProjectRelease:
             version=self.release.version,
         )
 
+        requested = self.request.POST.get("request_removal") == "yes"
+        if requested:
+            if "file_removal.factory" not in self.request.registry:
+                return _error(self.request._("File removal requests are disabled."))
+            try:
+                removal = FileRemoval.capture(release_file, self.request.user)
+            except ValueError:
+                return _error(self.request._("This file requires manual review."))
+            self.request.db.add(removal)
+
         self.request.db.add(
             JournalEntry(
                 name=self.release.project.name,
@@ -1915,6 +1973,19 @@ class ManageProjectRelease:
             )
 
         self.request.db.delete(release_file)
+
+        if requested:
+            self.request.session.flash(
+                self.request._(
+                    "File deleted. Your hosting request awaits staff review."
+                ),
+                queue="success",
+            )
+            return HTTPSeeOther(
+                self.request.route_path(
+                    "manage.project.releases", project_name=self.release.project.name
+                )
+            )
 
         self.request.session.flash(
             f"Deleted file {release_file.filename!r}", queue="success"
