@@ -26,6 +26,14 @@
         "message": "Expected class selector \"%s\" to be kebab-case BEM (block__element--modifier) and not a js- hook"
       }
     ],
-    "scss/dollar-variable-colon-space-after": "at-least-one-space"
+    "scss/dollar-variable-colon-space-after": "at-least-one-space",
+    "selector-no-deprecated": [
+      true,
+      {
+        "ignoreSelectors": [
+          "tt"
+        ]
+      }
+    ]
   }
 }
