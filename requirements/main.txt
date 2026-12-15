@@ -8,12 +8,12 @@ alembic==1.20.1 \
     --hash=sha256:83490def1f723413db5096591f7609ac52544805be93849170088ed04f5a2e0b \
     --hash=sha256:9970712cfb81ea26c8658d378aaa5b8f6ff9146e5bb111d70497c164016cf598
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   alembic-postgresql-enum
 alembic-postgresql-enum==1.11.1 \
     --hash=sha256:25b65578ed862cb2774b0b5d84042f1390f774ad278c4f45bdb2d1b1688008c3 \
     --hash=sha256:66277c112ef86c30c73e06bfb6deedd4cb62ec0a9e6017bcaee0c0d43a085f23
-    # via -r main.in
+    # via -r requirements/main.in
 amqp==5.4.2 \
     --hash=sha256:9362660c4a31150cf18e78cae2ce8aa1e929fc6c6739e69f6dd5dbea9c3edc82 \
     --hash=sha256:e6e756b15c89c86818b48a4947a424706238afbf67d457428d3269bc4590db9e
@@ -27,7 +27,7 @@ annotated-types==0.8.0 \
 argon2-cffi==25.1.0 \
     --hash=sha256:694ae5cc8a42f4c4e2bf2ca0e64e51e23a040c6a517a85074683d3959e1346c1 \
     --hash=sha256:fdc8b074db390fccb6eb4a3604ae7231f219aa669a2652e0f20e16ba513d5741
-    # via -r main.in
+    # via -r requirements/main.in
 argon2-cffi-bindings==26.1.0 \
     --hash=sha256:061a6919145bbf282ebf1f9c59d3135d4833c25313c8595c0d68cf7712ddfce2 \
     --hash=sha256:0cc40f7b4050bb93eb67de95d2d759322fc7ce4930b9d645581ecf4913ec651e \
@@ -81,15 +81,15 @@ attrs==26.1.0 \
 automat==25.4.16 \
     --hash=sha256:0017591a5477066e90d26b0e696ddc143baafd87b588cfac8100bc6be9634de0 \
     --hash=sha256:04e9bce696a8d5671ee698005af6e5a9fa15354140a87f4870744604dcdd3ba1
-    # via -r main.in
-b2sdk==2.13.5 \
-    --hash=sha256:584a5746be087476fd6106cc7635c2da032d484b73634f7e6afc5758f25c2b5b \
-    --hash=sha256:589124c52eea92ff69930d1539d5a2fe041c62a1146cf0dd7a1d1d8cb0d70868
-    # via -r main.in
+    # via -r requirements/main.in
+b2sdk==2.13.6 \
+    --hash=sha256:a2f98132a22024bda8cb928fb181487ca0bf94e68d23af8c475c9e9bcb145e44 \
+    --hash=sha256:e355f8b32a8c64ceda42fb251b94ee3a1f0d3c4d2732df54782fadbe408e4e04
+    # via -r requirements/main.in
 babel==2.19.0 \
     --hash=sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b \
     --hash=sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27
-    # via -r main.in
+    # via -r requirements/main.in
 bcrypt==5.0.0 \
     --hash=sha256:046ad6db88edb3c5ece4369af997938fb1c19d6a699b9c1b27b0db432faae4c4 \
     --hash=sha256:0c418ca99fd47e9c59a301744d63328f17798b5947b0f791e9af3c1c499c2d0a \
@@ -154,7 +154,7 @@ bcrypt==5.0.0 \
     --hash=sha256:f748f7c2d6fd375cc93d3fba7ef4a9e3a092421b8dbf34d8d4dc06be9492dfdd \
     --hash=sha256:f8429e1c410b4073944f03bd778a9e066e7fad723564a52ff91841d278dfc822 \
     --hash=sha256:fc746432b951e92b58317af8e0ca746efe93e66555f1b40888865ef5bf56446b
-    # via -r main.in
+    # via -r requirements/main.in
 billiard==4.3.2 \
     --hash=sha256:37735a7b4117aafa73532b3b493db4c02fb85c0e69d5f3447f113fd30ff27872 \
     --hash=sha256:9eb83c99b1cf7acb1fed86c1dfd477157000a1a2c0108005c1e5837b55d2acba
@@ -162,7 +162,7 @@ billiard==4.3.2 \
 boto3==1.43.22 \
     --hash=sha256:0597fb9fe1613e636ac55219a5a54ad0fcb7c15e6be32c799301f7fb53ff04e1 \
     --hash=sha256:2a7fe12d8e0731bb8aa7c1e59b4ccc770fda031b8659c2f6f497393bdcec3051
-    # via -r main.in
+    # via -r requirements/main.in
 botocore==1.43.22 \
     --hash=sha256:b00de525e538289ed4a7a85263f1be4e47473c124cec87be6b23be49356bf745 \
     --hash=sha256:ceec9f81d0891abe7b28ca2b2ee47e32de7b3360ad11e80d351470f015217379
@@ -249,17 +249,17 @@ celery[redis]==5.6.3 \
     --hash=sha256:0808f42f80909c4d5833202360ffafb2a4f83f4d8e23e1285d926610e9a7afa6 \
     --hash=sha256:177006bd2054b882e9f01be59abd8529e88879ef50d7918a7050c5a9f4e12912
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   celery-redbeat
 celery-redbeat==2.4.2 \
     --hash=sha256:4124d221a798ad983df0874bfa0d2e9beca41ca9ef91e92d073770bb193da000 \
     --hash=sha256:a590fef7ef39d7e4511174ce8bafe310e07ef6cdf84a240cd311946815bd90bb
-    # via -r main.in
+    # via -r requirements/main.in
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
     --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   b2sdk
     #   opensearch-py
     #   requests
@@ -595,7 +595,7 @@ click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   celery
     #   click-didyoumean
     #   click-plugins
@@ -722,7 +722,7 @@ cryptography==50.0.2 \
     --hash=sha256:fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb \
     --hash=sha256:fdd28f912fccfec1846a94e2e1e8f9b0012f557f0c46fe4f3eb0d7a87afcf90b
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   google-auth
     #   pyjwt
     #   pyopenssl
@@ -741,20 +741,20 @@ cssutils==2.15.0 \
 datadog==0.56.0 \
     --hash=sha256:7b77da845d8d4c01e3a2e74dc8a6b835593185a3875c37c763d2cfc3f2a176bf \
     --hash=sha256:834367bebacbe3381b2290c96b31d359eb6bcc76322185be260e26dac51b0989
-    # via -r main.in
+    # via -r requirements/main.in
 deprecated==3.0.1 \
     --hash=sha256:2f5a9fecc9961e26462846cf1e57f73a612b1d0b79c27dceeed8de647beadcee \
     --hash=sha256:eda314c115e8bc0fe52b90a6869e19240ac3cedb7449adfdba5981cf9ef693e1
     # via limits
-disposable-email-domains==0.0.299 \
-    --hash=sha256:04e02137edd79f55c56c259161a60ba3e0a43b56282bf58fafc4e0e378a71975 \
-    --hash=sha256:87766cc96804e6a8b23fb5f66eec5b1cc1a964fa5278cb330460dd0bd3c66693
-    # via -r main.in
+disposable-email-domains==0.0.300 \
+    --hash=sha256:c5fc35eb91a79e0647f62d581067b27cbec31b7b4b978e9426bb954ae3fe967b \
+    --hash=sha256:cc0323c36ea14922ea7a1c10d6866f9e1d5479ba0014108cba84b4c974b7715f
+    # via -r requirements/main.in
 dnspython==2.9.2 \
     --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
     --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   email-validator
 docutils==0.23.1 \
     --hash=sha256:08633ce67a7bf227823a363043f0b0e7b6d731e473276349f3a44f5cba39b0e4 \
@@ -764,7 +764,7 @@ email-validator==2.4.0 \
     --hash=sha256:4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684 \
     --hash=sha256:be487bc50bc3bd832a98515a55a15649d9bec06d954fa178663190714b6c4ee1
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pydantic
     #   wtforms
 encutils==1.0.0 \
@@ -781,11 +781,11 @@ filelock==4.3.0 \
 forcediphttpsadapter==1.1.0 \
     --hash=sha256:0d224cf6e8e50eb788c9f5994a7afa6d389bac6dbe540b7dfd77a32590ad0153 \
     --hash=sha256:5e7662ece61735585332d09b87d94fffe4752469d5c0d3feff48746e5d70744b
-    # via -r main.in
+    # via -r requirements/main.in
 github-reserved-names==2026.6.1 \
     --hash=sha256:2eed4f3e9dbc5b6336698ec235431533726ab0b67926a2c2f6e64a17a8f6d4c3 \
     --hash=sha256:4a26cc41b0e557aea4bfe6b0de407e364229ef98d5f9a91ab18fff14363cabc4
-    # via -r main.in
+    # via -r requirements/main.in
 google-api-core[grpc]==2.34.0 \
     --hash=sha256:98a779fe72de956eb1c9c2f47ff4c4432a668ece1a002ec38bed07ec2698ae59 \
     --hash=sha256:cdf9c67e7ca2402d86ccbfde5f2503fc83e3cc3f58cc78456ae96cad24a6d2de
@@ -804,7 +804,7 @@ google-auth[pyopenssl]==2.56.3 \
 google-cloud-bigquery==3.47.0 \
     --hash=sha256:4e42781c3aa7acfc1d3a91ac4052aafcbc05288a4cc1796550f4f94cb9ee3aba \
     --hash=sha256:bca7a5ff52326172dc8c292e4592a5b46b491b6872010d242d7663d8ea89b12f
-    # via -r main.in
+    # via -r requirements/main.in
 google-cloud-core==2.8.0 \
     --hash=sha256:365f8e4518ae81c8101b8dea5fc1c32a960badedb8b511f19db2843cbbd285d2 \
     --hash=sha256:e235b0952f7ffe7b9c71a4cf96b506d9cfb557e22557c412f0df9b7068b5d007
@@ -814,7 +814,7 @@ google-cloud-core==2.8.0 \
 google-cloud-storage==3.17.2 \
     --hash=sha256:5d5a1d0c9d6a4f96180a35a958bbfe81bf57ad2fab87e4ee9f78117b8d5f5f68 \
     --hash=sha256:ef92d6520abd37c757a962f8702c72786ff833f8d5aa6ebeb528a0688189f64c
-    # via -r main.in
+    # via -r requirements/main.in
 google-crc32c==1.9.0 \
     --hash=sha256:0568b17ed90ac596f29400d99e243fd0cc6276766183def888d1bf8d1dc13827 \
     --hash=sha256:0abe7e202c25909869c35672ab0f2fe748a7acf276eb78577332a7c38999740f \
@@ -1141,11 +1141,11 @@ hiredis==3.5.0 \
     --hash=sha256:fc5e619354f5ddc7381d244e0b00125180a7910a747ec3582bd4bc569da8e357 \
     --hash=sha256:fca8f8974588f3563decb8812df201f08cd2ac1d4bb84fca295ff820cfbf0524 \
     --hash=sha256:fcc7542689996df026486d75a29080e102c6b7131c064e22b762949f44d5e4c2
-    # via -r main.in
+    # via -r requirements/main.in
 humanize==4.17.0 \
     --hash=sha256:02d0899527760efe18011944f882df4970943b4cdff7b5a0ba7fed43a576ef98 \
     --hash=sha256:1d6a36c453dbfbb3f0b34601d2e0b4ce5d48d780305cd45714843f0068fde6ac
-    # via -r main.in
+    # via -r requirements/main.in
 hupper==1.12.1 \
     --hash=sha256:06bf54170ff4ecf4c84ad5f188dee3901173ab449c2608ad05b9bfd6b13e32eb \
     --hash=sha256:e872b959f09d90be5fb615bd2e62de89a0b57efc037bdf9637fb09cdf8552b19
@@ -1168,12 +1168,12 @@ isodate==0.7.2 \
 itsdangerous==2.2.0 \
     --hash=sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef \
     --hash=sha256:e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173
-    # via -r main.in
+    # via -r requirements/main.in
 jinja2==3.1.6 \
     --hash=sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d \
     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pyramid-jinja2
 jmespath==1.1.0 \
     --hash=sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d \
@@ -1204,7 +1204,7 @@ kombu[redis]==5.6.2 \
     --hash=sha256:8060497058066c6f5aed7c26d7cd0d3b574990b09de842a8c5aaed0b92cc5a55 \
     --hash=sha256:efcfc559da324d41d61ca311b0c64965ea35b4c55cc04ee36e55386145dace93
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   celery
 lazy-object-proxy==1.13.0 \
     --hash=sha256:042284eea98fc08b9d347e43b7c258e6c862b4c03d5881d536bc61d48e6be88e \
@@ -1279,11 +1279,11 @@ legacy-cgi==2.6.4 \
 limits==5.8.0 \
     --hash=sha256:ae1b008a43eb43073c3c579398bd4eb4c795de60952532dc24720ab45e1ac6b8 \
     --hash=sha256:c9e0d74aed837e8f6f50d1fcebcf5fd8130957287206bc3799adaee5092655da
-    # via -r main.in
+    # via -r requirements/main.in
 linehaul==1.0.3 \
     --hash=sha256:4f3946d1f08c432bea6f11261971c8fe400f14e29210a869c190f003bf012485 \
     --hash=sha256:a7927a848a69b580cd320ac3fc03abb7713619bdb59fc33e4e807438d54b43e6
-    # via -r main.in
+    # via -r requirements/main.in
 logfury==1.0.1 \
     --hash=sha256:130a5daceab9ad534924252ddf70482aa2c96662b3a3825a7d30981d03b76a26 \
     --hash=sha256:b4f04be1701a1df644afc3384d6167d64c899f8036b7eefc3b6c570c6a9b290b
@@ -1618,7 +1618,7 @@ lxml==6.2.1 \
     --hash=sha256:ff1251d68f8102a87888516aef6ffad3bb7b271da170f9d515918e648ff05eb6 \
     --hash=sha256:ff1251d68f8102a87888516aef6ffad3bb7b271da170f9d515918e648ff05eb6
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   premailer
 mako==1.4.3 \
     --hash=sha256:723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f \
@@ -1794,7 +1794,7 @@ more-itertools==11.2.1 \
     --hash=sha256:35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0 \
     --hash=sha256:cbf08fd0af284dc69718b9b76a8e6203df624d70209ea511e4219d350c856f63
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   cssutils
     #   openapi-core
 msgpack==1.2.4 \
@@ -1889,11 +1889,11 @@ msgpack==1.2.4 \
     --hash=sha256:f641971d3eec89ffca57fa36d151ad1cf1b6a214b47faca16cb165c7d45ef8be \
     --hash=sha256:fb811ac3d463a75013b234d2aae56b9f0bdb0105caf4dd2ee65305b6a8a6078d \
     --hash=sha256:fb9ddbf23b8c6e89752af399fcf4daed60055e239cda44c6acfaa76d19331e8c
-    # via -r main.in
+    # via -r requirements/main.in
 natsort==8.4.0 \
     --hash=sha256:45312c4a0e5507593da193dedd04abb1469253b601ecaf63445ad80f0a1ea581 \
     --hash=sha256:4732914fb471f56b5cce04d7bae6f164a592c7712e1c85f9ef585e197299521c
-    # via -r main.in
+    # via -r requirements/main.in
 nh3==0.3.8 \
     --hash=sha256:088eddcb226811214be26cd8077e8aaee6b93561db9eb2c39dc1af29e9b9c4f6 \
     --hash=sha256:0d81c2e4b207f59704d4711b0941fb5bef8aa7e03503ea836c7f643495463198 \
@@ -1948,7 +1948,7 @@ nh3==0.3.8 \
     --hash=sha256:f1dc18a6ee2d613ee445251102ec7f13fe16d234b8c7ea88357aa24d4e3f8d9d \
     --hash=sha256:f5ea9b719643f89c47158d4efb8eb7151f5937dd726a4908547d413d4a1eb8cd
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   readme-renderer
 openapi-core==0.23.1 \
     --hash=sha256:40eda0b6e4c2aa0d0e4fb864e1f461b68bb59c5c41fe154c03fda49bf41d2dc9 \
@@ -1970,12 +1970,12 @@ opensearch-protobufs==1.2.0 \
 opensearch-py==3.2.0 \
     --hash=sha256:721a0d3b13fbed9e82278aed748285cf63a1855354ab7e73e3d4992d1b93418b \
     --hash=sha256:f40fb3a295275422df2ad6d9459f667af94472d5a9e567072e9ecf163eb22613
-    # via -r main.in
+    # via -r requirements/main.in
 packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   forcediphttpsadapter
     #   google-cloud-bigquery
     #   kombu
@@ -1986,21 +1986,21 @@ packaging==26.4 \
 packaging-legacy==23.0.post0 \
     --hash=sha256:6cd21cd283c09409349bccc10bb55bfd837b4aab86a7b0f87bfcb8dd9831a8a3 \
     --hash=sha256:c974a42291a77112313f0198b87ad96e07a3c357295d572560a4b9c368f7d9db
-    # via -r main.in
+    # via -r requirements/main.in
 paginate==0.5.7 \
     --hash=sha256:22bd083ab41e1a8b4f3690544afb2c60c25e5c9a63a30fa2f483f6c60c8e5945 \
     --hash=sha256:b885e2af73abcf01d9559fd5216b57ef722f8c42affbb63942377668e35c7591
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   paginate-sqlalchemy
 paginate-sqlalchemy==0.3.1 \
     --hash=sha256:9ee349b74a5f2f52455cb1280d0ca24222c8137e638363df5877e6e76c369b5b \
     --hash=sha256:e022f79ed798e62092a8618c528158ed619a1b604dce43c9dbc5441f5325137e
-    # via -r main.in
-passlib==1.9.5 \
-    --hash=sha256:15d39a9b2044a86f341a2e443170e4e9a6d71fe0266fe28b91032a8ca723f8aa \
-    --hash=sha256:c9dac9b4c56322a2b386f8d7d5d2f5056a20ed21c491a7ff24f0b2747f57c28e
-    # via -r main.in
+    # via -r requirements/main.in
+passlib==1.9.6 \
+    --hash=sha256:6eb8d453f04020d45c0e3c8004e9a9d3ee3a95a20a4f228cd0ad4ef8f4f04084 \
+    --hash=sha256:f9d440ac69d82781df69bc231b1f48b09f8578766c3baed45d2eb734ae320b46
+    # via -r requirements/main.in
 pastedeploy==3.1.0 \
     --hash=sha256:76388ad53a661448d436df28c798063108f70e994ddc749540d733cdbd1b38cf \
     --hash=sha256:9ddbaf152f8095438a9fe81f82c78a6714b92ae8e066bed418b6a7ff6a095a95
@@ -2023,12 +2023,12 @@ platformdirs==4.14.9 \
     --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
     --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   sigstore
 premailer==3.10.0 \
     --hash=sha256:021b8196364d7df96d04f9ade51b794d0b77bcc19e998321c515633a2273be1a \
     --hash=sha256:d1875a8411f5dc92b53ef9f193db6c0f879dc378d618e0ad292723e388bfe4c2
-    # via -r main.in
+    # via -r requirements/main.in
 prompt-toolkit==3.0.53 \
     --hash=sha256:01c0891d7f9237d5e339f7d3e42cdae80b7534abb1c7c0e3352efba6231492f2 \
     --hash=sha256:9ec8a0ad96d5c56148b3f914aa79c1564c3fde5d2e6b876e7bc327e353cf8fa6
@@ -2055,7 +2055,7 @@ protobuf==7.36.2 \
 psycopg[binary]==3.3.9 \
     --hash=sha256:87c1d85c3e0e88e811d3c0b3808f947bd967c6faf34af6cd86fd021f77793d6c \
     --hash=sha256:d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6
-    # via -r main.in
+    # via -r requirements/main.in
 psycopg-binary==3.3.9 \
     --hash=sha256:0793764fac48b5f0bf4d7154e38c60def4fa0cce16caa60b737f770bd29016ac \
     --hash=sha256:08689018e9169ca8e6769f5b3f2ce748442bda95b5f1ec260995a8ff63e6d6a4 \
@@ -2145,7 +2145,7 @@ pydantic[email]==2.14.4 \
     --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc \
     --hash=sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   openapi-schema-validator
     #   openapi-spec-validator
     #   pydantic-settings
@@ -2311,13 +2311,13 @@ pyjwt[crypto]==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pyjwt
     #   sigstore
 pymacaroons==0.13.0 \
     --hash=sha256:1e6bba42a5f66c245adf38a5a4006a99dcc06a0703786ea636098667d42903b8 \
     --hash=sha256:3e14dff6a262fdbf1a15e769ce635a8aea72e6f8f91e408f9a97166c53b91907
-    # via -r main.in
+    # via -r requirements/main.in
 pynacl==1.6.2 \
     --hash=sha256:018494d6d696ae03c7e656e5e74cdfd8ea1326962cc401bcf018f1ed8436811c \
     --hash=sha256:04316d1fc625d860b6c162fff704eb8426b1a8bcd3abacea11142cbd99a6b574 \
@@ -2356,15 +2356,15 @@ pyparsing==3.3.3 \
 pypi-attestations==0.0.29 \
     --hash=sha256:278a28d741b57d62973c00d453ec9b9bb30456464d69296c6780474cd0bf098e \
     --hash=sha256:2daf3ec46ff4c7123184ec892852b4d4599b78128f01f742a44406a73200c5df
-    # via -r main.in
+    # via -r requirements/main.in
 pyqrcode-binary==1.2.1 \
     --hash=sha256:6d330e6886fd29b6673bca0d2e775bd4499b83bd7d555942f92f7c34603ce558
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid==2.1 \
     --hash=sha256:0aa62604221f6a8ac6e77a0faa02a5b7a294d6675f15581d8d416dffe2ac98e7 \
     --hash=sha256:5a24bc1b5f9e0f0d1c0b6ddd1111e84c15dac44a07e3c1d24e74dd9bb4fc22eb
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pyramid-jinja2
     #   pyramid-mailer
     #   pyramid-openapi3
@@ -2376,35 +2376,35 @@ pyramid==2.1 \
 pyramid-jinja2==2.11 \
     --hash=sha256:84df79d7506422cef2967d8a3e1523dd4d68032a01be804f30d96e4460678e5a \
     --hash=sha256:8678ab7bce6ce0b47c47047680a1b6000b2de72038950b78c8c50808686d7d19
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-mailer==0.15.1 \
     --hash=sha256:28d4a7829ebc19dd40e712d8cb1998cec03c296ba675b2c112a503539738bdc1 \
     --hash=sha256:ec0aff54d9179b2aa2922ff82c2016a4dc8d1da5dc3408d6594f0e2096446f9b
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-openapi3==0.23.0 \
     --hash=sha256:98d162bfb0b8ad47114e04e3f870b709d3c3ae8282080901dd56cf85a920b227 \
     --hash=sha256:9cd645651dd1ce128858689a8debdaa7ddb4db61a6f38a185e1d5c9028776b97
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-redirect==0.4 \
     --hash=sha256:2e43aca7c364137b8d33c07578813f6612d775b6d87dde5e555bdf5fd8aaa752 \
     --hash=sha256:a008afdd452c07e98c56cb04eb6e8fa9cf3d8754bafc624be4cb085f64cb7da7
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-retry==2.2 \
     --hash=sha256:055b9271e0e285191974dfd0cb9195e8c6ead375bd716cd96b35fac18348a45e \
     --hash=sha256:488ef101068a15034b503b34251048193d39d97a190173785b791dcf0e185edf
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-rpc==0.8 \
     --hash=sha256:0ad0368404d4f5c7afd31e801b48efed6866bdbeb0f5d14413d2a0bb17f00bd6 \
     --hash=sha256:5dcd59a52d28ed5594df897ddbd473f68e599d48d4c86546e688db9752fa1f3a
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-services==2.2 \
     --hash=sha256:01d175d84752e2a4178519cbd26cf900aa62a2e267cdd71370e5b88d06092b38 \
     --hash=sha256:459f4da035198592b776fe80f51e72439984f50abd4f2f1719584d37aa763639
-    # via -r main.in
+    # via -r requirements/main.in
 pyramid-tm==2.7 \
     --hash=sha256:b1fa1603885f056fba28b21060f639c16a7f932a4a005a3443b6419f423b0479 \
     --hash=sha256:c96e61d9f35b94376ecdbacc42611b0cb31786d2401c0e9d22d23d9f494402d1
-    # via -r main.in
+    # via -r requirements/main.in
 python-dateutil==2.9.0.post0 \
     --hash=sha256:37dd54208da7e1cd875388217d5e00ebd4179249f90fb72437e91a35459a0ad3 \
     --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
@@ -2421,11 +2421,11 @@ python-dotenv==1.2.4 \
 python-slugify==9.2.0 \
     --hash=sha256:7298dcfc65e9ccdf834b3c398f163af0d09a9a8fc1ee6a7b2dffd8d38bfb756e \
     --hash=sha256:cee32948083476013804de1667724fb1362dacb71e47b1d5d92adf8db6ee3298
-    # via -r main.in
+    # via -r requirements/main.in
 pytz==2026.6 \
     --hash=sha256:3b0fc2727707663d6e517936f444fd8a8b240f1fc32f4bf7ee03274245945284 \
     --hash=sha256:7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3
-    # via -r main.in
+    # via -r requirements/main.in
 pyyaml==6.0.4 \
     --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \
     --hash=sha256:0a3a351f04dc124f9357512bdb80ac37cd1750cf1371da33e7cbb96d80ac865f \
@@ -2506,12 +2506,12 @@ pyyaml==6.0.4 \
 readme-renderer[md]==46.0 \
     --hash=sha256:af3e964914f6310a33ff67b72a4bdd940bed8d7c3bdecd2d14f40edf284bfe90 \
     --hash=sha256:d0dae1f74bb273b534770cb4cccb6bb78735540afdb03c2146f4e19dcd412560
-    # via -r main.in
+    # via -r requirements/main.in
 redis==6.4.0 \
     --hash=sha256:b01bc7282b8444e28ec36b261df5375183bb47a07eb9c603f284e89cbc5ef010 \
     --hash=sha256:f0544fa9604264e9464cdf4814e7d4830f74b165d52f2a330a760a88dd248b7f
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   celery-redbeat
     #   kombu
 referencing==0.37.0 \
@@ -2530,7 +2530,7 @@ requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   b2sdk
     #   datadog
     #   forcediphttpsadapter
@@ -2571,7 +2571,7 @@ rfc3986==2.0.0 \
     --hash=sha256:50b1502b60e289cb37883f3dfd34532b8873c7de9f49bb546641ce9cbd256ebd \
     --hash=sha256:97aacf9dbd4bfd829baad6e6309fa6573aaf1be3f6fa735c8ab05e46cecb261c
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pypi-attestations
 rfc8785==0.1.4 \
     --hash=sha256:520d690b448ecf0703691c76e1a34a24ddcd4fc5bc41d589cb7c58ec651bcd48 \
@@ -2724,7 +2724,7 @@ securesystemslib==1.6.0 \
 sentry-sdk==3.0.2 \
     --hash=sha256:28d9a54cfd3a278618ebb883c1eb93957505f0688d4c15c8ffc9c56ec3bc7c19 \
     --hash=sha256:373f0a15aec8faccfac73bc5e2936224b3ed0802d4316065d418ff3898b9a2da
-    # via -r main.in
+    # via -r requirements/main.in
 sigstore==4.5.1 \
     --hash=sha256:02e000197b34980f1d382741d6f83c2fecbcef7debf7304f36a5253f3c892cd9 \
     --hash=sha256:14accda8a7d4ef47cb25b4903829fb10f011048c261a5937724a43d073c4f34d
@@ -2820,7 +2820,7 @@ sqlalchemy[asyncio]==2.1.0 \
     --hash=sha256:f362bbd77c35e81db267c147fff927f960e7f712bdd9ac14abf61a358181d29b \
     --hash=sha256:f86192fdc1fb49206a58f0fe9daa9deba016157693dcc56a0161a6f9a40e4c5b
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   alembic
     #   alembic-postgresql-enum
     #   paginate-sqlalchemy
@@ -2828,15 +2828,15 @@ sqlalchemy[asyncio]==2.1.0 \
 stdlib-list==0.12.0 \
     --hash=sha256:517824f27ee89e591d8ae7c1dd9ff34f672eae50ee886ea31bb8816d77535675 \
     --hash=sha256:df2d11e97f53812a1756fb5510393a11e3b389ebd9239dc831c7f349957f62f2
-    # via -r main.in
+    # via -r requirements/main.in
 stripe==11.6.0 \
     --hash=sha256:0ced7cce23a6cb1a393c86a1f7f9435c9d83ae7cbd556362868caf62cb44a92c \
     --hash=sha256:6e6cf09ebb6d5fc2d708401cb8868fd7bff987a6d09a0433caaa92c62f97dbc5
-    # via -r main.in
+    # via -r requirements/main.in
 structlog==26.1.0 \
     --hash=sha256:e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e \
     --hash=sha256:f63a716cbd1b1291cf7661de7794b455acfa4c43c5bcf1630e6ad5ddc1adb3b7
-    # via -r main.in
+    # via -r requirements/main.in
 tenacity==9.2.1 \
     --hash=sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e \
     --hash=sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839
@@ -2848,12 +2848,12 @@ text-unidecode==1.3 \
 tldextract==5.4.0 \
     --hash=sha256:6c9223212c15c25c0da2bf7313893c14f175cb36b64a0c42da67a468e0c61ee3 \
     --hash=sha256:7f02aed30bd3b6ad5717192eb859a39b20aafc7caf3917d9cf6cb00a58efb34f
-    # via -r main.in
+    # via -r requirements/main.in
 transaction==5.1 \
     --hash=sha256:05aa77c4543cec8b541565ad8b304857490878605ed727851bc5a531b9060789 \
     --hash=sha256:f6ca8639a3e54f6991de0d9c0983a7cd91acb21a825cb544c168269be956bd41
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   pyramid-mailer
     #   pyramid-tm
     #   zope-sqlalchemy
@@ -2864,7 +2864,7 @@ translationstring==1.4 \
 trove-classifiers==2026.9.21.13 \
     --hash=sha256:0a9ebc8d4e2f3e8a22848c5258033035bec17a3012ac3fea16dbaa764489eb71 \
     --hash=sha256:8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17
-    # via -r main.in
+    # via -r requirements/main.in
 tuf==7.0.1 \
     --hash=sha256:5ada1db78da3518fa851e28588f4b2249b8662a28ae528f54afa2a1de541fb31 \
     --hash=sha256:d30434bda6e079ab303fb30d1b3006d939a10ca34783b1573d61cd9b802fa45c
@@ -2903,7 +2903,7 @@ tzlocal==5.4.5 \
 ua-parser==1.0.2 \
     --hash=sha256:0f8e6d0484af2a9ff804bba5a4fe696e87c028eaba98ad9a7dfae873fef7788a \
     --hash=sha256:bab404ad42fb37f943107da2f6003ffc79724d11cc95076a7a539513371779da
-    # via -r main.in
+    # via -r requirements/main.in
 ua-parser-builtins==202610 \
     --hash=sha256:ed4b7c4c665323a5f4b2f118af86369412a9bb92e349a120f58f210127e30586
     # via ua-parser
@@ -2911,7 +2911,7 @@ urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63
     # via
-    #   -r main.in
+    #   -r requirements/main.in
     #   botocore
     #   id
     #   opensearch-py
@@ -2965,7 +2965,7 @@ wcwidth==0.9.4 \
 webauthn==3.0.1 \
     --hash=sha256:9927b2f530773bd1d7f8194cd643a2e634a20995ea31f2d8f7a3e70b11c93e31 \
     --hash=sha256:da862342c91fc03fbcf9a89cee7346e55c56f8b93fbaf66cfe8a55e2f0a05f6c
-    # via -r main.in
+    # via -r requirements/main.in
 webob==1.8.11 \
     --hash=sha256:4addd1d38d6a7fbe0eda22d45f25a40d74c8b290f3a99c0ac3d4023cf21f2da2 \
     --hash=sha256:aa8c27231070b135c025e567a9cd7eda03f4df71352ffaac740cb6a75f0f81a5
@@ -2977,7 +2977,7 @@ werkzeug==3.1.9 \
 whitenoise==6.12.0 \
     --hash=sha256:f723ebb76a112e98816ff80fcea0a6c9b8ecde835f8ddda25df7a30a3c2db6ad \
     --hash=sha256:fc5e8c572e33ebf24795b47b6a7da8da3c00cff2349f5b04c02f28d0cc5a3cc2
-    # via -r main.in
+    # via -r requirements/main.in
 wired==0.4 \
     --hash=sha256:2c8007863e9bfbc119da58a6d7d615a5a747986c5ce698916e44e19d88e905ff \
     --hash=sha256:cc8d9705c0f70234a3dab41ab9e6fcd35351042699a13551e43390f281535771
@@ -3088,7 +3088,7 @@ wrapt==2.5.2 \
 wtforms[email]==3.3.2 \
     --hash=sha256:2fac992f39102d6268b06e05cdbdf37a7e9b9a4e103916d2dff1d09a080b531d \
     --hash=sha256:49bb51d10b7832d497e758736da4d56f7d129a015db24756f36f28992f175404
-    # via -r main.in
+    # via -r requirements/main.in
 yara-x==1.25.0 \
     --hash=sha256:22c581e935b1114ad0c55f6dc2f5e4e57ea3afa549f54c47151509fee17dfb1c \
     --hash=sha256:52eb13f9368a22e0611afe2b6ed99a5366f7cba30be062c63db704f55273ba92 \
@@ -3102,7 +3102,7 @@ yara-x==1.25.0 \
     --hash=sha256:ea767c96818eb9357f046b48c3b7fb276ca8bbb7c033cbd3f0f15cdd27b433df \
     --hash=sha256:ec41aa9861800d73aa02b45d97909ad40c73cdc35f280ed47e0b59c33fc16a56 \
     --hash=sha256:fd3c7e8582910313f2a652422805cc76e0bb6af1d7aa22d4c27ed175c63fce17
-    # via -r main.in
+    # via -r requirements/main.in
 zope-deprecation==6.0 \
     --hash=sha256:18727ebda8e63a6d4bd28a290e8b46852e9f14473debb5cc40a0a2dccfadf15f \
     --hash=sha256:ff72d51c88b516b9ddf2cfb826381cc49f99a6a89b7d35c97faca7bee3b46da6
@@ -3170,11 +3170,11 @@ zope-interface==8.7 \
 zope-sqlalchemy==4.2 \
     --hash=sha256:2c3f2f00bf55c48816bca17582acb7b7371e6385b79666ad95e0714710421a8e \
     --hash=sha256:fcf33370f33df8b03a03b3abe99803e9ef6c17664fb721b8d11d1c0f50851ef6
-    # via -r main.in
+    # via -r requirements/main.in
 zxcvbn==4.5.0 \
     --hash=sha256:2b6eed621612ce6d65e6e4c7455b966acee87d0280e257956b1f06ccc66bd5ff \
     --hash=sha256:70392c0fff39459d7f55d0211151401e79e76fcc6e2c22b61add62900359c7c1
-    # via -r main.in
+    # via -r requirements/main.in
 
 # The following packages are considered to be unsafe in a requirements file:
 setuptools==81.0.0 \
