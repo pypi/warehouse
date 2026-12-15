@@ -64,21 +64,23 @@
 # Jun-Seong Lee <leejs209@users.noreply.hosted.weblate.org>, 2026.
 # Seong-ho Cho <darkcircle@users.noreply.hosted.weblate.org>, 2026.
 # GitHub webhook <noreply-webhook-github-integration@weblate.org>, 2026.
+# Zero <zeze1633@users.noreply.hosted.weblate.org>, 2026.
+# sikky0005 <sikky555@users.noreply.hosted.weblate.org>, 2026.
 msgid ""
 msgstr ""
 "Project-Id-Version: Warehouse VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2020-01-15 20:11+0200\n"
-"PO-Revision-Date: 2026-11-10 14:18+0000\n"
-"Last-Translator: Jun-Seong Lee <leejs209@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Korean <https://hosted.weblate.org/projects/pypa/warehouse/ko/"
-">\n"
+"PO-Revision-Date: 2026-12-08 16:28+0000\n"
+"Last-Translator: sikky0005 <sikky555@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Korean <https://hosted.weblate.org/projects/pypa/warehouse/"
+"ko/>\n"
 "Language: ko\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 "Generated-By: Babel 2.7.0\n"
 
 #: warehouse/views.py:160
@@ -239,14 +241,10 @@ msgid "The username isn't valid. Try again."
 msgstr "유효하지 않은 사용자명입니다. 다시 시도해 주세요."
 
 #: warehouse/accounts/views.py:121
-#, fuzzy
-#| msgid ""
-#| "There have been too many unsuccessful login attempts. You have been "
-#| "locked out for {}. Please try again later."
 msgid ""
 "There have been too many unsuccessful login attempts. You have been locked "
 "out for Please try again later."
-msgstr "너무 많은 잘못된 로그인 시도가 있었습니다. 나중에 다시 시도해주세요."
+msgstr "로그인 시도가 너무 많아 계정이 잠겼습니다. 나중에 다시 시도해 주세요."
 
 #: warehouse/accounts/views.py:141
 #, python-brace-format
@@ -286,36 +284,31 @@ msgid "Recovery code accepted. The supplied code cannot be used again."
 msgstr "복구 코드가 승인되었습니다. 주어진 코드는 재사용이 불가능합니다."
 
 #: warehouse/accounts/views.py:774
-#, fuzzy, python-brace-format
-#| msgid ""
-#| "New user registration temporarily disabled. See https://pypi.org/"
-#| "help#admin-intervention for details."
+#, python-brace-format
 msgid ""
 "New user registration temporarily disabled. See ${docs_url} for details."
 msgstr ""
-"새 사용자 등록이 잠시 불가능한 상태입니다. https://pypi.org/help#admin-"
-"intervention 에서 자세한 내용을 확인하세요."
+"신규 사용자 등록이 일시적으로 비활성화되었습니다. 자세한 내용은 ${docs_url}"
+"을 참조하세요."
 
 #: warehouse/accounts/views.py:833
 #, python-brace-format
 msgid ""
 "Too many registration attempts from your network. Please try again in $"
 "{time}."
-msgstr ""
+msgstr "네트워크에서 등록 시도가 너무 많습니다. ${time} 후에 다시 시도해 주세요."
 
 #: warehouse/accounts/views.py:841
-#, fuzzy
-#| msgid ""
-#| "There have been too many unsuccessful login attempts. You have been "
-#| "locked out for {}. Please try again later."
 msgid ""
 "Too many registration attempts from your network. Please try again later."
-msgstr "너무 많은 잘못된 로그인 시도가 있었습니다. 나중에 다시 시도해주세요."
+msgstr "현재 네트워크에서 가입 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."
 
 #: warehouse/accounts/views.py:899
 msgid ""
 "Too many password reset requests from your network. Please try again later."
 msgstr ""
+"현재 네트워크에서 비밀번호 초기화 요청이 너무 많습니다. 잠시 후 다시 시도해 "
+"주세요."
 
 #: warehouse/accounts/views.py:996
 msgid "Expired token: request a new password reset link"
@@ -354,36 +347,32 @@ msgid "You have reset your password"
 msgstr "패스워드를 재설정해야 합니다"
 
 #: warehouse/accounts/views.py:1111
-#, fuzzy
-#| msgid "Expired token: request a new organization invitation"
 msgid "Expired token: please try to login again"
-msgstr "만료된 토큰: 새로운 조직의 초대를 요청하세요"
+msgstr "만료된 토큰입니다: 다시 로그인해 주세요."
 
 #: warehouse/accounts/views.py:1113
-#, fuzzy
-#| msgid "Invalid token: user not found"
 msgid "Invalid token: please try to login again"
-msgstr "잘못된 토큰: 사용자 없음"
+msgstr "잘못된 토큰입니다: 다시 로그인해 주세요."
 
 #: warehouse/accounts/views.py:1119
-#, fuzzy
-#| msgid "Invalid token: not a collaboration invitation token"
 msgid "Invalid token: not a login confirmation token"
-msgstr "잘못된 토큰 : 공동 작업 초대 토큰이 아닙니다"
+msgstr "잘못된 토큰입니다: 로그인 확인용 토큰이 아닙니다"
 
 #: warehouse/accounts/views.py:1134
 msgid "Invalid login attempt."
-msgstr ""
+msgstr "잘못된 로그인 시도입니다."
 
 #: warehouse/accounts/views.py:1139
 msgid ""
 "Device details didn't match, please try again from the device you originally "
 "used to log in."
 msgstr ""
+"기기 정보가 일치하지 않습니다. 원래 로그인할 때 사용한 기기에서 다시 시도해 "
+"주세요."
 
 #: warehouse/accounts/views.py:1153
 msgid "Your login has been confirmed and this device is now recognized."
-msgstr ""
+msgstr "로그인이 확인되었으며 이제 이 기기가 등록됩니다."
 
 #: warehouse/accounts/views.py:1179
 msgid "Expired token: request a new email verification link"
@@ -443,6 +432,8 @@ msgid ""
 "Invalid invitation: the inviting user no longer exists. Please ask a "
 "remaining owner to reissue your invitation."
 msgstr ""
+"잘못된 초대입니다. 초대한 사용자가 더 이상 존재하지 않습니다. 다른 "
+"소유자에게 초대를 다시 발급해 달라고 요청해 주세요."
 
 #: warehouse/accounts/views.py:1368
 #, python-brace-format
@@ -471,10 +462,8 @@ msgid "Role invitation is not valid."
 msgstr "역할 초대가 유효하지 않습니다."
 
 #: warehouse/accounts/views.py:1482
-#, fuzzy
-#| msgid "API Token does not exist."
 msgid "Invalid token: project does not exist"
-msgstr "API 토큰이 존재하지 않습니다."
+msgstr "잘못된 토큰입니다: 프로젝트가 존재하지 않습니다."
 
 #: warehouse/accounts/views.py:1493
 msgid "Role invitation no longer exists."
@@ -610,7 +599,7 @@ msgstr "사용자는 ID로 지정해야 합니다"
 
 #: warehouse/manage/forms.py:329
 msgid "No account association with given ID"
-msgstr ""
+msgstr "해당 ID로 등록된 계정을 찾을 수 없습니다"
 
 #: warehouse/manage/forms.py:334
 msgid "This association does not belong to you"
@@ -743,6 +732,8 @@ msgid ""
 "Your setup code is no longer valid. Scan the new QR code and enter the code "
 "it generates."
 msgstr ""
+"사용자님의 생성된 코드가 만료되었습니다. QR코드를 새로 스캔한 후 생성된 "
+"코드를 입력하세요."
 
 #: warehouse/manage/views/__init__.py:943
 msgid "Recovery codes already generated"
@@ -779,11 +770,11 @@ msgstr ""
 #: warehouse/manage/views/__init__.py:1386
 msgid ""
 "Could not delete project - acknowledge all of the consequences to continue"
-msgstr ""
+msgstr "프로젝트를 삭제할 수 없습니다 - 계속하려면 삭제에 따른 내용을 확인해 주세요"
 
 #: warehouse/manage/views/__init__.py:1502
 msgid "This release is in quarantine and cannot be modified."
-msgstr ""
+msgstr "해당 릴리스는 격리된 상태로 수정이 제한됩니다."
 
 #: warehouse/manage/views/__init__.py:1526
 #: warehouse/manage/views/__init__.py:1614
@@ -819,11 +810,11 @@ msgstr "파일을 삭제할 수 없습니다 - "
 
 #: warehouse/manage/views/__init__.py:1871
 msgid "Could not delete file - acknowledge all of the consequences to continue"
-msgstr ""
+msgstr "파일을 삭제할 수 없습니다 - 계속하려면 삭제에 대한 결과에 동의하세요"
 
 #: warehouse/manage/views/__init__.py:2001
 msgid "Cannot add collaborator. Organization is not in good standing."
-msgstr ""
+msgstr "공동 작업자를 추가할 수 없습니다. 조직 계정이 정지되어 있습니다."
 
 #: warehouse/manage/views/__init__.py:2030
 #, python-brace-format

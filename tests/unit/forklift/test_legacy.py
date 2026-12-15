@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import re
+import struct
 import tarfile
 import tempfile
 import zipfile
@@ -16,6 +17,7 @@ import zlib
 from collections.abc import Callable
 from contextlib import ExitStack
 from textwrap import dedent
+from typing import Literal
 from unittest import mock
 
 import psycopg
@@ -120,6 +122,34 @@ def _get_whl_testdata(name="fake_package", version="1.0"):
 
 def _storage_hash(data):
     return hashlib.blake2b(data, digest_size=256 // 8).hexdigest()
+
+
+def _corrupt_zip_member(
+    path: str, member: str, *, mode: Literal["crc", "deflate"]
+) -> None:
+    """
+    Damage one member of a ZIP archive on disk, leaving the framing intact:
+    either its stored CRC-32 or its compressed bytes.
+    """
+    with open(path, "rb") as fp:
+        data = bytearray(fp.read())
+    with zipfile.ZipFile(path) as zfp:
+        info = zfp.getinfo(member)
+        central_directory = zfp.start_dir
+
+    if mode == "crc":
+        # The 46-byte central directory header precedes the filename.
+        entry = data.index(member.encode(), central_directory) - 46
+        data[entry + 16 : entry + 20] = struct.pack("<I", info.CRC ^ 0xFFFFFFFF)
+    else:
+        # The 30-byte local file header, filename and extra field precede the data.
+        header = info.header_offset
+        name_len, extra_len = struct.unpack("<HH", data[header + 26 : header + 30])
+        start = header + 30 + name_len + extra_len
+        data[start : start + info.compress_size] = b"\xff" * info.compress_size
+
+    with open(path, "wb") as fp:
+        fp.write(data)
 
 
 _TAR_GZ_PKG_TESTDATA = _get_tar_testdata("gz")
@@ -535,6 +565,55 @@ class TestFileValidation:
             "WHEEL not found at test-1.0.dist-info/WHEEL",
         )
 
+    @pytest.mark.parametrize(
+        ("member", "mode", "message"),
+        [
+            (
+                "test-1.0.dist-info/RECORD",
+                "crc",
+                "Archive member 'test-1.0.dist-info/RECORD' is corrupt",
+            ),
+            (
+                "test-1.0.dist-info/METADATA",
+                "crc",
+                "Archive member 'test-1.0.dist-info/METADATA' is corrupt",
+            ),
+            (
+                "test-1.0.dist-info/WHEEL",
+                "crc",
+                "Archive member 'test-1.0.dist-info/WHEEL' is corrupt",
+            ),
+            (
+                "test-1.0.dist-info/RECORD",
+                "deflate",
+                "Archive member 'test-1.0.dist-info/RECORD' is corrupt",
+            ),
+            # Outside dist-info the scanner's read raises instead; no member name.
+            ("pkg/code.py", "deflate", None),
+        ],
+    )
+    def test_wheel_corrupt_member(self, tmpdir, metrics, member, mode, message):
+        f = str(tmpdir.join("test-1.0-py3-none-any.whl"))
+
+        with zipfile.ZipFile(f, "w", compression=zipfile.ZIP_DEFLATED) as zfp:
+            zfp.writestr("pkg/code.py", b"print('hi')")
+            zfp.writestr("test-1.0.dist-info/WHEEL", b"Wheel-Version: 1.0")
+            zfp.writestr("test-1.0.dist-info/METADATA", b"Metadata-Version: 2.4")
+            zfp.writestr("test-1.0.dist-info/RECORD", b"test-1.0.dist-info/WHEEL,,")
+        _corrupt_zip_member(f, member, mode=mode)
+
+        assert legacy._is_valid_dist_file(f, "bdist_wheel", metrics) == (
+            False,
+            message,
+        )
+        if message is not None:
+            metrics.increment.assert_called_once_with(
+                "warehouse.upload.zipfile.policy_error",
+                tags=["reason:corrupt-member"],
+            )
+        else:
+            metrics.increment.assert_not_called()
+
     @pytest.mark.parametrize("comment", [b"", b"\xffarchive comment"])
     def test_wheel_archive_comment(self, tmpdir, metrics, comment):
         f = str(tmpdir.join("test-1.0-py3-none-any.whl"))
@@ -582,7 +661,7 @@ class TestFileValidation:
             "Incorrect number of top-level directories in sdist",
         )
 
-    def test_yara_match_in_wheel(self, tmpdir, monkeypatch):
+    def test_yara_match_in_wheel(self, tmpdir, monkeypatch, metrics):
         f = str(tmpdir.join("test-1.0-py3-none-any.whl"))
         with zipfile.ZipFile(f, "w") as zfp:
             zfp.writestr("test-1.0.dist-info/WHEEL", b"Wheel-Version: 1.0")
@@ -597,12 +676,16 @@ class TestFileValidation:
             "warehouse.utils.scanner.check_members", lambda *a, **kw: match
         )
 
-        assert legacy._is_valid_dist_file(f, "bdist_wheel", NullMetrics()) == (
+        assert legacy._is_valid_dist_file(f, "bdist_wheel", metrics) == (
             False,
             "Content not allowed.",
         )
+        metrics.increment.assert_called_once_with(
+            "warehouse.upload.yara.match",
+            tags=["rule:test_rule", "archive_type:zip"],
+        )
 
-    def test_yara_match_in_tarball(self, tmpdir, monkeypatch):
+    def test_yara_match_in_tarball(self, tmpdir, monkeypatch, metrics):
         tar_fn = str(tmpdir.join("test.tar.gz"))
         data_file = str(tmpdir.join("dummy_data"))
         with open(data_file, "wb") as fp:
@@ -620,9 +703,13 @@ class TestFileValidation:
             "warehouse.utils.scanner.check_members", lambda *a, **kw: match
         )
 
-        assert legacy._is_valid_dist_file(tar_fn, "sdist", NullMetrics()) == (
+        assert legacy._is_valid_dist_file(tar_fn, "sdist", metrics) == (
             False,
             "Content not allowed.",
+        )
+        metrics.increment.assert_called_once_with(
+            "warehouse.upload.yara.match",
+            tags=["rule:test_rule", "archive_type:tar"],
         )
 
     @pytest.mark.parametrize(
@@ -672,6 +759,27 @@ class TestFileValidation:
             tags=["reason:sparse-member"],
         )
         assert metric in increment.call_args_list
+
+    def test_contiguous_member_in_tarball(self, tmp_path, metrics):
+        tar_fn = str(tmp_path / "test.tar.gz")
+        with tarfile.open(tar_fn, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+            tar.addfile(tarfile.TarInfo("package/PKG-INFO"))
+            info = tarfile.TarInfo("package/contiguous.dat")
+            info.type = tarfile.CONTTYPE
+            tar.addfile(info)
+
+        assert legacy._is_valid_dist_file(tar_fn, "sdist", metrics) == (
+            False,
+            (
+                "tar archive not accepted: Contiguous members are not allowed. "
+                "See https://docs.pypi.org/archives"
+                "#contiguous-members-are-not-allowed for more information"
+            ),
+        )
+        metrics.increment.assert_called_once_with(
+            "warehouse.upload.tarfile.policy_error",
+            tags=["reason:contiguous-member"],
+        )
 
     def test_invalid_tar_identity(self, tmp_path, mocker):
         tar_fn = tmp_path / "test.tar.gz"
@@ -1375,6 +1483,9 @@ class TestFileUpload:
         message,
         mocker,
     ):
+        # RST rendering is temporarily disabled, so simulate a renderer failure
+        # to exercise the upload error handling independently of the format.
+        mocker.patch("warehouse.forklift.legacy.readme.render", return_value=None)
         user = UserFactory.create()
         EmailFactory.create(user=user)
         pyramid_config.testing_securitypolicy(identity=user)
@@ -1504,6 +1615,7 @@ class TestFileUpload:
         assert resp.status_code == 400
         assert resp.status == "400 Upload payload does not have a file."
 
+    @pytest.mark.parametrize("description_content_type", [None, "text/x-rst"])
     @pytest.mark.parametrize("macaroon_in_user_context", [True, False])
     @pytest.mark.parametrize(
         "digests",
@@ -1524,6 +1636,7 @@ class TestFileUpload:
         db_request,
         digests,
         macaroon_in_user_context,
+        description_content_type,
         storage_service,
         mocker,
     ):
@@ -1566,7 +1679,7 @@ class TestFileUpload:
                 "filetype": "sdist",
                 "pyversion": "source",
                 "content": content,
-                "description": "an example description",
+                "description": ".. invalid-directive::",
                 "keywords": "keyword1, keyword2",
                 "license_expression": "MIT OR Apache-2.0",
             }
@@ -1579,6 +1692,8 @@ class TestFileUpload:
             ]
         )
         db_request.POST.update(digests)
+        if description_content_type is not None:
+            db_request.POST.add("description_content_type", description_content_type)
 
         storage_service.store.side_effect = _store_asserting(_TAR_GZ_PKG_TESTDATA)
         db_request.find_service = mocker.Mock(
@@ -1655,9 +1770,9 @@ class TestFileUpload:
                     "name": project.name,
                     "version": release.version,
                     "summary": None,
-                    "description": "an example description",
+                    "description": ".. invalid-directive::",
                     "author": None,
-                    "description_content_type": None,
+                    "description_content_type": description_content_type,
                     "author_email": None,
                     "maintainer": None,
                     "maintainer_email": None,

@@ -24,7 +24,17 @@ from webob.multidict import MultiDict
 
 from warehouse.utils import http
 
-SUPPORTED_METADATA_VERSIONS = {"1.0", "1.1", "1.2", "2.1", "2.2", "2.3", "2.4", "2.5"}
+SUPPORTED_METADATA_VERSIONS = {
+    "1.0",
+    "1.1",
+    "1.2",
+    "2.1",
+    "2.2",
+    "2.3",
+    "2.4",
+    "2.5",
+    "2.6",
+}
 
 # The *-Dist fields that may not carry a direct reference (PEP 440 ``name @ url``).
 _DEPENDENCY_FIELDS: typing.Final = ("requires_dist", "provides_dist", "obsoletes_dist")

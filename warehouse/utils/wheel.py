@@ -560,7 +560,10 @@ def _validate_section(section: configparser.SectionProxy):
     Validate the entry point names in a single section.
     """
     for ep_name in section:
-        if _ENTRY_POINT_NAME_RE.fullmatch(ep_name) is None:
+        if (
+            all(c == "." for c in ep_name)
+            or _ENTRY_POINT_NAME_RE.fullmatch(ep_name) is None
+        ):
             raise InvalidWheelEntryPointsError(
                 f"Invalid entry point name {ep_name!r} in {section.name!r}"
             )

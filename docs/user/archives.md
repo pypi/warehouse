@@ -32,6 +32,12 @@ contents are not removed from the archive file itself. This can also
 occur if the central directory references a file whose data is not
 within the archive.
 
+### Mismatched compression method
+
+Each file's local header and central directory entry must specify the same
+compression method. Otherwise, ZIP readers can interpret the same file data
+differently depending on which header they use.
+
 ### Duplicate file entries
 
 There is more than one entry that shares the same name as another entry
@@ -94,6 +100,15 @@ members. These are not allowed in archives on PyPI because
 they're not (directly) part of the pax standard,
 and are handled in various inconsistent ways by different
 tar parsers.
+
+### Contiguous members are not allowed
+
+Source distributions may not contain members that are marked
+as "contiguous" rather than as a normal regular file.
+
+These are not allowed in archives on PyPI because they're
+underspecified by the pax standard and are handled
+in various inconsistent ways by different tar parsers.
 
 ## Further reading
 

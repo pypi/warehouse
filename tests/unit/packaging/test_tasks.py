@@ -372,10 +372,7 @@ def test_update_release_description(db_request, mocker):
     update_release_description(mocker.sentinel.task, db_request, release.id)
 
     updated_description = db_request.db.get(Description, description.id)
-    assert (
-        updated_description.html
-        == '<section id="user-content-rst">\n<h1>rst<a title="link to this section" href="#user-content-rst" rel="nofollow"></a></h1>\n<p>body text</p>\n</section>\n'  # noqa: E501
-    )
+    assert updated_description.html == "<pre>rst<br>===<br><br>body text</pre>"
     assert updated_description.rendered_by == readme.renderer_version()
 
 

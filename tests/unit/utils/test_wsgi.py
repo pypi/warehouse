@@ -174,6 +174,18 @@ class TestProxyFixer:
             start_response,
         )
 
+    def test_removes_sentry_trace_header(self, mocker):
+        app = mocker.Mock()
+        environ = {
+            "HTTP_SENTRY_TRACE": "0123456789abcdef0123456789abcdef-0123456789abcdef-1",
+            "HTTP_SOME_OTHER_HEADER": "woop",
+        }
+        start_response = mocker.sentinel.start_response
+
+        wsgi.ProxyFixer(app, token=None, ip_salt="pepa")(environ, start_response)
+
+        app.assert_called_once_with({"HTTP_SOME_OTHER_HEADER": "woop"}, start_response)
+
 
 class TestVhmRootRemover:
     def test_removes_header(self, mocker):
