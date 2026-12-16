@@ -1,13 +1,19 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 @use "sass:color";
-@use "../settings/colours";
+@use "../settings/colors";
 
 @mixin link-focus-state($color) {
   &:focus,
   &:active {
     outline: 1px solid $color;
   }
+}
+
+// Keyboard focus indicator, for use inside a :focus-visible selector
+@mixin focus-ring($color: colors.$primary-color) {
+  outline: 1px solid $color;
+  outline-offset: 2px;
 }
 
 @mixin colored-link($color) {
@@ -21,23 +27,23 @@
 }
 
 @mixin primary-underlined-link {
-  @include colored-link(colours.$primary-color);
+  @include colored-link(colors.$primary-color);
 }
 
 @mixin danger-underlined-link {
-  @include colored-link(colours.$danger-color);
+  @include colored-link(colors.$danger-color);
 }
 
 @mixin warning-underlined-link {
-  @include colored-link(colours.$warning-color);
+  @include colored-link(colors.$warning-color);
 }
 
 @mixin success-underlined-link {
-  @include colored-link(colours.$success-color);
+  @include colored-link(colors.$success-color);
 }
 
 @mixin white-underlined-link {
-  @include colored-link(colours.$white);
+  @include colored-link(colors.$white);
 }
 
 @mixin link-without-underline {

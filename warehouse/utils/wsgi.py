@@ -120,6 +120,8 @@ class ProxyFixer:
             "HTTP_WAREHOUSE_HASHED_IP",
             "HTTP_WAREHOUSE_HOST",
             *[f"HTTP_WAREHOUSE_{v}" for v in GEOIP_FIELDS.values()],
+            # A client could otherwise ask the Sentry SDK to trace its request.
+            "HTTP_SENTRY_TRACE",
         }:
             if header in environ:
                 del environ[header]
@@ -172,7 +174,10 @@ def _ip_address(request: Request) -> IpAddress:
         .returning(IpAddress)
     )
 
-    return request.db.scalars(stmt).one()
+    # Uploads lock this row before the journals advisory lock. Autoflushing a
+    # pending JournalEntry here would take the advisory lock first, so skip it.
+    with request.db.no_autoflush:
+        return request.db.scalars(stmt).one()
 
 
 def includeme(config):

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import datetime
+import datetime as dt
+import typing
+
+from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 from sqlalchemy import delete, func, orm, select
@@ -8,6 +11,7 @@ from sqlalchemy.exc import NoResultFound
 from zope.interface import implementer
 
 from warehouse.accounts.models import TermsOfServiceEngagement, User
+from warehouse.constants import RateLimitPeriod
 from warehouse.email import (
     send_new_organization_approved_email,
     send_new_organization_declined_email,
@@ -15,6 +19,7 @@ from warehouse.email import (
 )
 from warehouse.events.tags import EventTag
 from warehouse.observations.models import ObservationKind
+from warehouse.organizations.checks import reachable_email
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
     Organization,
@@ -36,6 +41,15 @@ from warehouse.organizations.models import (
 from warehouse.subscriptions.models import StripeSubscription, StripeSubscriptionItem
 
 NAME_FIELD = "name"
+
+# Competing applications declined when another application for the name is approved.
+DECLINED_ON_APPROVAL_STATUSES = frozenset(
+    {OrganizationApplicationStatus.Submitted, OrganizationApplicationStatus.Deferred}
+)
+
+
+if typing.TYPE_CHECKING:
+    from pyramid.request import Request
 
 
 @implementer(IOrganizationService)
@@ -151,7 +165,9 @@ class DatabaseOrganizationService:
 
         return organization_application
 
-    def approve_organization_application(self, organization_application_id, request):
+    def approve_organization_application(
+        self, organization_application_id, request, claim_orphaned_name=False
+    ):
         """
         Performs operations necessary to approve an OrganizationApplication
         """
@@ -176,12 +192,12 @@ class DatabaseOrganizationService:
                 "redact_ip": True,
             },
         )
-        self.db.flush()  # generate organization.id # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate organization.id
 
         organization_application.status = OrganizationApplicationStatus.Approved
         organization_application.organization = organization
 
-        self.add_catalog_entry(organization.id)
+        self.add_catalog_entry(organization.id, claim_orphaned_name=claim_orphaned_name)
         organization.record_event(
             tag=EventTag.Organization.CatalogEntryAdd,
             request=request,
@@ -223,17 +239,30 @@ class DatabaseOrganizationService:
         )
 
         message = request.params.get("message", "")
+        applicant = organization_application.submitted_by
         send_new_organization_approved_email(
             request,
-            organization_application.submitted_by,
+            (applicant, reachable_email(applicant)),
             organization_name=organization.name,
+            organization_type=organization.orgtype,
             message=message,
         )
 
         for competing_application in self.get_organization_applications_by_name(
-            organization_application.name, undecided=True
+            organization_application.name
         ):
-            self.decline_organization_application(competing_application.id, request)
+            if competing_application.status not in DECLINED_ON_APPROVAL_STATUSES:
+                continue
+            if competing_application.submitted_by_id == (
+                organization_application.submitted_by_id
+            ):
+                # The applicant already got the approval email; don't also send
+                # them a decline for their own duplicate application.
+                competing_application.status = OrganizationApplicationStatus.Declined
+            else:
+                # The reviewer's message was written for the approved applicant;
+                # competitors get the bare decline.
+                self.decline_organization_application(competing_application.id, request)
 
         return organization
 
@@ -246,6 +275,10 @@ class DatabaseOrganizationService:
         )
         organization_application.status = OrganizationApplicationStatus.Deferred
 
+        # The note is optional; the recorder rejects an empty one.
+        if request.params.get("message", ""):
+            self.add_organization_application_note(organization_application_id, request)
+
         return organization_application
 
     def request_more_information(self, organization_application_id, request):
@@ -256,11 +289,11 @@ class DatabaseOrganizationService:
         organization_application = self.get_organization_application(
             organization_application_id
         )
-        organization_application.status = (
-            OrganizationApplicationStatus.MoreInformationNeeded
-        )
 
         if message := request.params.get("message", ""):
+            organization_application.status = (
+                OrganizationApplicationStatus.MoreInformationNeeded
+            )
             organization_application.record_observation(
                 request=request,
                 actor=request.user,
@@ -268,9 +301,10 @@ class DatabaseOrganizationService:
                 kind=ObservationKind.InformationRequest,
                 payload={"message": message},
             )
+            applicant = organization_application.submitted_by
             send_new_organization_moreinformationneeded_email(
                 request,
-                organization_application.submitted_by,
+                (applicant, reachable_email(applicant)),
                 organization_name=organization_application.name,
                 organization_application_id=organization_application.id,
                 message=message,
@@ -297,7 +331,9 @@ class DatabaseOrganizationService:
             return organization_application
         raise ValueError
 
-    def decline_organization_application(self, organization_application_id, request):
+    def decline_organization_application(
+        self, organization_application_id, request, message=""
+    ):
         """
         Performs operations necessary to decline an OrganizationApplication
         """
@@ -306,17 +342,19 @@ class DatabaseOrganizationService:
         )
         organization_application.status = OrganizationApplicationStatus.Declined
 
-        message = request.params.get("message", "")
         send_new_organization_declined_email(
             request,
-            organization_application.submitted_by,
+            (
+                organization_application.submitted_by,
+                reachable_email(organization_application.submitted_by),
+            ),
             organization_name=organization_application.name,
             message=message,
         )
 
         return organization_application
 
-    def add_catalog_entry(self, organization_id):
+    def add_catalog_entry(self, organization_id, claim_orphaned_name=False):
         """
         Adds the organization name to the organization name catalog
         """
@@ -336,7 +374,10 @@ class DatabaseOrganizationService:
                 )
                 .one()
             )
-            if catalog_entry.organization_id != organization.id:
+            if catalog_entry.organization_id is None and claim_orphaned_name:
+                # Name held by a deleted organization: hand it to this one.
+                catalog_entry.organization_id = organization.id
+            elif catalog_entry.organization_id != organization.id:
                 raise ValueError(
                     f'Organization name "{organization.normalized_name}" has been used'
                 )
@@ -395,7 +436,42 @@ class DatabaseOrganizationService:
 
         return role
 
-    def delete_organization_role(self, organization_role_id):
+    def _delete_pending_oidc_publishers(self, role, request):
+        for pending_publisher in list(role.user.pending_oidc_publishers):
+            if pending_publisher.organization_id == role.organization_id:
+                additional = {
+                    "project": pending_publisher.project_name,
+                    "publisher": pending_publisher.publisher_name,
+                    "id": str(pending_publisher.id),
+                    "specifier": str(pending_publisher),
+                    "url": pending_publisher.publisher_url(),
+                    "submitted_by": request.user.username,
+                }
+                role.organization.record_event(
+                    tag=EventTag.Organization.PendingOIDCPublisherRemoved,
+                    request=request,
+                    additional=additional.copy(),
+                )
+                role.user.record_event(
+                    tag=EventTag.Account.PendingOIDCPublisherRemoved,
+                    request=request,
+                    additional=additional.copy(),
+                )
+                self.db.delete(pending_publisher)
+
+    def update_organization_role(self, organization_role_id, role_name, request):
+        """
+        Update an organization role for a specified organization role id
+        """
+        role = self.get_organization_role(organization_role_id)
+        role.role_name = OrganizationRoleType(role_name)
+
+        if role.role_name != OrganizationRoleType.Owner:
+            self._delete_pending_oidc_publishers(role, request)
+
+        return role
+
+    def delete_organization_role(self, organization_role_id, request):
         """
         Delete an organization role for a specified organization role id
         """
@@ -405,6 +481,8 @@ class DatabaseOrganizationService:
             role.organization.id, role.user_id
         ):
             self.db.delete(team_role)
+
+        self._delete_pending_oidc_publishers(role, request)
 
         self.db.delete(role)
 
@@ -532,7 +610,7 @@ class DatabaseOrganizationService:
         organization.name = name
 
         try:
-            self.db.flush()  # organization.normalized_name  # ast-grep-ignore: db-flush
+            self.db.flush()  # ast-grep-ignore: db-flush -- organization.normalized_name
             self.add_catalog_entry(organization_id)
         except UniqueViolation:
             raise ValueError(f'Organization name "{name}" has been used')
@@ -567,6 +645,33 @@ class DatabaseOrganizationService:
             .first()
         )
 
+    def set_project_create_ratelimit(
+        self,
+        organization_id: UUID,
+        request: Request,
+        count: int | None,
+        period: RateLimitPeriod | None,
+    ) -> str | None:
+        organization = self.get_organization(organization_id)
+        previous = organization.project_create_ratelimit_string
+        organization.project_create_ratelimit_count = count
+        organization.project_create_ratelimit_period = (
+            period if count is not None else None
+        )
+
+        organization.record_event(
+            tag=EventTag.Organization.OrganizationProjectCreateRateLimitChange,
+            request=request,
+            additional={
+                "old_project_create_ratelimit_string": previous,
+                "new_project_create_ratelimit_string": (
+                    organization.project_create_ratelimit_string
+                ),
+                "actor": request.user.username,
+            },
+        )
+        return organization.project_create_ratelimit_string
+
     def add_organization_project(self, organization_id, project_id):
         """
         Adds an association between the specified organization and project
@@ -577,7 +682,7 @@ class DatabaseOrganizationService:
         )
 
         self.db.add(organization_project)
-        self.db.flush()  # generate server ids  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate server ids
 
         # Mark Organization as dirty, so purges will happen
         orm.attributes.flag_dirty(organization_project.organization)
@@ -611,7 +716,7 @@ class DatabaseOrganizationService:
         #    -> organizations.models -> organizations.services
         #  Figure out circular imports and move to top of module,
         #  or better, cascade https://github.com/pypi/warehouse/issues/19748
-        from warehouse.oidc.models._core import OIDCPublisherProjectAssociation  # noqa: PLC0415,I001
+        from warehouse.oidc.models._core import OIDCPublisherProjectAssociation  # noqa: PLC0415
 
         self.db.execute(
             delete(OIDCPublisherProjectAssociation).where(
@@ -637,7 +742,7 @@ class DatabaseOrganizationService:
             OrganizationTermsOfServiceEngagement(
                 organization_id=organization_id,
                 revision=revision,
-                created=datetime.datetime.now(datetime.UTC),
+                created=dt.datetime.now(dt.UTC),
                 engagement=engagement,
             )
         )
@@ -773,6 +878,7 @@ class DatabaseOrganizationService:
             organization_id=organization_id,
         )
         self.db.add(team)
+        self.db.flush()  # ast-grep-ignore: db-flush -- load team organization
 
         return team
 
@@ -831,6 +937,7 @@ class DatabaseOrganizationService:
         )
 
         self.db.add(member)
+        self.db.flush()  # ast-grep-ignore: db-flush -- load team role relationships
 
         return member
 

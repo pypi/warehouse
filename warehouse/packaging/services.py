@@ -2,14 +2,15 @@
 
 import collections
 import contextlib
-import hashlib
 import io
 import json
 import os.path
 import shutil
+import uuid
 import warnings
 
 from itertools import chain
+from typing import NamedTuple
 
 import b2sdk.v2.exception
 import botocore.exceptions
@@ -25,13 +26,12 @@ from sqlalchemy import exists, func, select
 from zope.interface import implementer
 
 from warehouse.admin.flags import AdminFlagValue
-from warehouse.cache import IQueryResultsCache
 from warehouse.email import send_pending_trusted_publisher_invalidated_email
 from warehouse.events.tags import EventTag
-from warehouse.helpdesk.interfaces import IAdminNotificationService
 from warehouse.metrics import IMetricsService
 from warehouse.oidc.models import PendingOIDCPublisher
-from warehouse.organizations.models import OrganizationProject
+from warehouse.organizations.interfaces import IOrganizationService
+from warehouse.organizations.models import Organization
 from warehouse.packaging.interfaces import (
     IDocsStorage,
     IFileStorage,
@@ -42,7 +42,6 @@ from warehouse.packaging.interfaces import (
     ProjectNameUnavailableProhibitedError,
     ProjectNameUnavailableSimilarError,
     ProjectNameUnavailableStdlibError,
-    ProjectNameUnavailableTypoSquattingError,
     TooManyProjectsCreated,
 )
 from warehouse.packaging.models import (
@@ -51,9 +50,9 @@ from warehouse.packaging.models import (
     Project,
     Role,
 )
-from warehouse.packaging.typosnyper import typo_check_name
+from warehouse.packaging.tasks import typo_check_project_name
 from warehouse.rate_limiting import DummyRateLimiter, IRateLimiter
-from warehouse.rate_limiting.headers import record_rate_limit
+from warehouse.rate_limiting.headers import PartitionKey, record_rate_limit
 from warehouse.utils.exceptions import DevelopmentModeWarning
 from warehouse.utils.project import PROJECT_NAME_RE
 
@@ -107,9 +106,8 @@ class GenericLocalBlobStorage:
         with open(os.path.join(self.base, path + ".meta")) as f:
             return json.loads(f.read())
 
-    def get_checksum(self, path):
-        with open(os.path.join(self.base, path), "rb") as f:
-            return hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
+    def get_size(self, path) -> int:
+        return os.path.getsize(os.path.join(self.base, path))
 
     def store(self, path, file_path, *, meta=None):
         destination = os.path.join(self.base, path)
@@ -203,12 +201,10 @@ class GenericB2BlobStorage(GenericBlobStorage):
         except b2sdk.v2.exception.FileNotPresent:
             raise FileNotFoundError(f"No such key: {path!r}") from None
 
-    def get_checksum(self, path: str):
+    def get_size(self, path: str) -> int:
         path = self._get_path(path)
         try:
-            return self.bucket.get_file_info_by_id(
-                self.bucket.get_file_info_by_name(path).id_
-            ).content_md5
+            return self.bucket.get_file_info_by_name(path).size
         except b2sdk.v2.exception.FileNotPresent:
             raise FileNotFoundError(f"No such key: {path!r}") from None
 
@@ -251,11 +247,9 @@ class GenericS3BlobStorage(GenericBlobStorage):
                 raise
             raise FileNotFoundError(f"No such key: {path!r}") from None
 
-    def get_checksum(self, path: str):
+    def get_size(self, path: str) -> int:
         try:
-            return (
-                self.bucket.Object(self._get_path(path)).e_tag.rstrip('"').lstrip('"')
-            )
+            return self.bucket.Object(self._get_path(path)).content_length
         except botocore.exceptions.ClientError as exc:
             if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
                 #  https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html#API_HeadObject_RequestBody
@@ -337,7 +331,7 @@ class GenericGCSBlobStorage(GenericBlobStorage):
     def get_metadata(self, path: str):
         raise NotImplementedError
 
-    def get_checksum(self, path: str):
+    def get_size(self, path: str) -> int:
         raise NotImplementedError
 
     @google.api_core.retry.Retry(
@@ -402,95 +396,184 @@ class GCSSimpleStorage(GenericGCSBlobStorage):
         return cls(bucket, prefix=prefix)
 
 
+class _IdentityLimiter(NamedTuple):
+    """The non-IP limiters a single project creation is metered against."""
+
+    limiter: IRateLimiter
+    identifier: uuid.UUID
+    partition_key: PartitionKey
+    """Name the bucket for the metrics and RateLimit headers.
+    Matches the project.create.<key> limiter it came from."""
+    attempt_limiter: IRateLimiter
+    """The project.create.attempt.<key> limiter"""
+
+
 @implementer(IProjectService)
 class ProjectService:
-    def __init__(
-        self, session, metrics=None, ratelimiters=None, query_results_cache=None
-    ) -> None:
+    def __init__(self, session, metrics=None, ratelimiters=None) -> None:
         if ratelimiters is None:
             ratelimiters = {}
-        if query_results_cache is None:
-            query_results_cache = {}
 
         self.db = session
         self.ratelimiters = collections.defaultdict(DummyRateLimiter, ratelimiters)
         self._metrics = metrics
-        self._query_results_cache = query_results_cache
 
-    def _check_ratelimits(self, request, creator):
+    def _identity_limiter(self, creator, organization_id) -> _IdentityLimiter:
+        """Pick the non-IP limiters this creation is metered against."""
+        if organization_id is not None:
+            organization = self.db.get(Organization, organization_id)
+            return _IdentityLimiter(
+                self.ratelimiters["project.create.organization"].override(
+                    organization.project_create_ratelimit_string
+                ),
+                organization.id,
+                "organization",
+                self.ratelimiters["project.create.attempt.organization"].override(
+                    organization.project_create_ratelimit_string
+                ),
+            )
+        return _IdentityLimiter(
+            self.ratelimiters["project.create.user"].override(
+                creator.project_create_ratelimit_string
+            ),
+            creator.id,
+            "user",
+            self.ratelimiters["project.create.attempt.user"].override(
+                creator.project_create_ratelimit_string
+            ),
+        )
+
+    def _reject_create(self, partition_key, resets_in):
+        logger.warning(
+            "Project create threshold reached for %s partition.", partition_key
+        )
+        self._metrics.increment(
+            "warehouse.project.create.ratelimited",
+            tags=[f"ratelimiter:{partition_key}"],
+        )
+        raise TooManyProjectsCreated(resets_in=resets_in)
+
+    @staticmethod
+    def _ip_key(request, identity: _IdentityLimiter):
+        """The address to meter against the IP limiters, if any.
+
+        Organizations are metered by their own limiters only, so creations
+        from a shared office network or CI runner aren't capped per IP.
+        """
+        if identity.partition_key == "organization":
+            return None
+        return request.remote_addr
+
+    def _check_ratelimits(self, request, identity: _IdentityLimiter):
+        ip_limiter = self.ratelimiters["project.create.ip"]
+        attempt_ip_limiter = self.ratelimiters["project.create.attempt.ip"]
+        attempt_limiter = identity.attempt_limiter
+        remote_addr = self._ip_key(request, identity)
+        snapshot_offset = len(getattr(request, "_rate_limit_snapshots", ()))
+
         # Record the current limiter state so the egress tween can emit
         # RateLimit / RateLimit-Policy headers, whether or not we reject below.
-        if request.remote_addr is not None:
+        if remote_addr is not None:
             record_rate_limit(
                 request,
                 "project.create.ip",
-                self.ratelimiters["project.create.ip"],
-                identifiers=(request.remote_addr,),
+                ip_limiter,
+                identifiers=(remote_addr,),
+                partition_key="ip",
+            )
+            record_rate_limit(
+                request,
+                "project.create.attempt.ip",
+                attempt_ip_limiter,
+                identifiers=(remote_addr,),
                 partition_key="ip",
             )
         record_rate_limit(
             request,
-            "project.create.user",
-            self.ratelimiters["project.create.user"],
-            identifiers=(creator.id,),
-            partition_key="user",
+            f"project.create.{identity.partition_key}",
+            identity.limiter,
+            identifiers=(identity.identifier,),
+            partition_key=identity.partition_key,
+        )
+        record_rate_limit(
+            request,
+            f"project.create.attempt.{identity.partition_key}",
+            attempt_limiter,
+            identifiers=(identity.identifier,),
+            partition_key=identity.partition_key,
         )
 
-        # First we want to check if a single IP is exceeding our rate limiter.
-        if request.remote_addr is not None and not self.ratelimiters[
-            "project.create.ip"
-        ].test(request.remote_addr):
-            logger.warning("IP failed project create threshold reached.")
-            self._metrics.increment(
-                "warehouse.project.create.ratelimited",
-                tags=["ratelimiter:ip"],
-            )
-            raise TooManyProjectsCreated(
-                resets_in=self.ratelimiters["project.create.ip"].resets_in(
-                    request.remote_addr
+        # Attempt-weighted window usage, not unique-publisher daily totals.
+        for snapshot in getattr(request, "_rate_limit_snapshots", ())[snapshot_offset:]:
+            for stats in snapshot.stats:
+                request.metrics.distribution(
+                    "warehouse.project.create.quota.used",
+                    stats.amount - stats.remaining,
+                    tags=[
+                        f"ratelimiter:{snapshot.name.removeprefix('project.create.')}",
+                        f"window_seconds:{stats.window_seconds}",
+                    ],
                 )
+
+        # First we want to check if a single IP is exceeding our rate limiter.
+        if remote_addr is not None and not ip_limiter.test(remote_addr):
+            self._reject_create("ip", ip_limiter.resets_in(remote_addr))
+
+        if not identity.limiter.test(identity.identifier):
+            self._reject_create(
+                identity.partition_key,
+                identity.limiter.resets_in(identity.identifier),
             )
 
-        if not self.ratelimiters["project.create.user"].test(creator.id):
-            logger.warning("User failed project create threshold reached.")
-            self._metrics.increment(
-                "warehouse.project.create.ratelimited",
-                tags=["ratelimiter:user"],
-            )
-            raise TooManyProjectsCreated(
-                resets_in=self.ratelimiters["project.create.user"].resets_in(creator.id)
+        # Then the attempt limiters, which also meter creations that are later
+        # rolled back (ref: `_hit_ratelimits`).
+        if remote_addr is not None and not attempt_ip_limiter.test(remote_addr):
+            self._reject_create("attempt.ip", attempt_ip_limiter.resets_in(remote_addr))
+
+        if not attempt_limiter.test(identity.identifier):
+            self._reject_create(
+                f"attempt.{identity.partition_key}",
+                attempt_limiter.resets_in(identity.identifier),
             )
 
-    def _hit_ratelimits(self, request, creator):
+    def _hit_ratelimits(self, request, identity: _IdentityLimiter):
+        attempt_ip_limiter = self.ratelimiters["project.create.attempt.ip"]
+        remote_addr = self._ip_key(request, identity)
+
         # `.hit()` atomically increments and returns False when the limit is
         # exceeded. Concurrent requests can each pass the optimistic `.test()`
         # in `_check_ratelimits` before any records a hit, so this atomic check
-        # is what actually enforces the limit: a request that pushes a counter
-        # past its limit is rejected here, rolling back the new project. The
-        # limiters are consulted in the same order as `_check_ratelimits`.
-        if request.remote_addr is not None and not self.ratelimiters[
-            "project.create.ip"
-        ].hit(request.remote_addr):
-            logger.warning("IP failed project create threshold reached.")
-            self._metrics.increment(
-                "warehouse.project.create.ratelimited",
-                tags=["ratelimiter:ip"],
-            )
-            raise TooManyProjectsCreated(
-                resets_in=self.ratelimiters["project.create.ip"].resets_in(
-                    request.remote_addr
-                )
+        # is what bounds a burst: a request that pushes an attempt counter past
+        # its limit is rejected here, rolling back the new project.
+        #
+        # Only the attempt limiters are spent here. The creation limiters are
+        # spent once the transaction commits (ref: `_hit_creation_limiters`), so
+        # a request that fails after creating its project, rolling the project
+        # back, doesn't use up its creator's creation quota. The limiters are
+        # consulted in the same order as `_check_ratelimits`.
+        if remote_addr is not None and not attempt_ip_limiter.hit(remote_addr):
+            self._reject_create("attempt.ip", attempt_ip_limiter.resets_in(remote_addr))
+
+        if not identity.attempt_limiter.hit(identity.identifier):
+            self._reject_create(
+                f"attempt.{identity.partition_key}",
+                identity.attempt_limiter.resets_in(identity.identifier),
             )
 
-        if not self.ratelimiters["project.create.user"].hit(creator.id):
-            logger.warning("User failed project create threshold reached.")
-            self._metrics.increment(
-                "warehouse.project.create.ratelimited",
-                tags=["ratelimiter:user"],
-            )
-            raise TooManyProjectsCreated(
-                resets_in=self.ratelimiters["project.create.user"].resets_in(creator.id)
-            )
+    @staticmethod
+    def _hit_creation_limiters(
+        success, ip_limiter, remote_addr, identity_limiter, identifier
+    ):
+        """
+        This is the hook that gets called after the transaction has been
+        committed. We only count the creation against the creation limiters if
+        the transaction was successful.
+        """
+        if not success:
+            return
+        if remote_addr is not None:
+            ip_limiter.hit(remote_addr)
+        identity_limiter.hit(identifier)
 
     def check_project_name(self, name: str) -> None:
         """
@@ -527,16 +610,6 @@ class ProjectService:
         ).first():
             raise ProjectNameUnavailableSimilarError(similar_project_name)
 
-        # Check for typo-squatting.
-        cached_corpus = self._query_results_cache.get("top_dependents_corpus")
-        if typo_check_match := typo_check_name(
-            canonicalize_name(name), corpus=cached_corpus
-        ):
-            raise ProjectNameUnavailableTypoSquattingError(
-                check_name=typo_check_match[0],
-                existing_project_name=typo_check_match[1],
-            )
-
     def create_project(
         self,
         name,
@@ -547,8 +620,19 @@ class ProjectService:
         ratelimited=True,
         organization_id=None,
     ):
-        if ratelimited:
-            self._check_ratelimits(request, creator)
+        partition = "organization" if organization_id is not None else "user"
+        request.metrics.increment(
+            "warehouse.project.create.attempt",
+            tags=[
+                f"partition:{partition}",
+                f"ratelimited:{str(ratelimited).lower()}",
+            ],
+        )
+        identity_limiter = (
+            self._identity_limiter(creator, organization_id) if ratelimited else None
+        )
+        if identity_limiter is not None:
+            self._check_ratelimits(request, identity_limiter)
 
         # Check for AdminFlag set by a PyPI Administrator disabling new project
         # registration, reasons for this include Spammers, security
@@ -558,7 +642,12 @@ class ProjectService:
                 (
                     "New project registration temporarily disabled. "
                     "See {projecthelp} for more information."
-                ).format(projecthelp=request.help_url(_anchor="admin-intervention")),
+                ).format(
+                    projecthelp=request.user_docs_url(
+                        "/about/security-and-internals/",
+                        anchor="temporarily-disabled-features",
+                    )
+                ),
             ) from None
 
         # Verify that the project name is both valid and currently available.
@@ -574,7 +663,10 @@ class ProjectService:
                     "See {projecthelp} for more information."
                 ).format(
                     name=name,
-                    projecthelp=request.help_url(_anchor="project-name"),
+                    projecthelp=request.user_docs_url(
+                        "/project-management/choosing-a-name/",
+                        anchor="why-isnt-my-desired-project-name-available",
+                    ),
                 ),
             ) from None
         except ProjectNameUnavailableProhibitedError:
@@ -584,7 +676,10 @@ class ProjectService:
                     "See {projecthelp} for more information."
                 ).format(
                     name=name,
-                    projecthelp=request.help_url(_anchor="project-name"),
+                    projecthelp=request.user_docs_url(
+                        "/project-management/choosing-a-name/",
+                        anchor="why-isnt-my-desired-project-name-available",
+                    ),
                 ),
             ) from None
         except ProjectNameUnavailableSimilarError:
@@ -594,7 +689,10 @@ class ProjectService:
                     "See {projecthelp} for more information."
                 ).format(
                     name=name,
-                    projecthelp=request.help_url(_anchor="project-name"),
+                    projecthelp=request.user_docs_url(
+                        "/project-management/choosing-a-name/",
+                        anchor="why-isnt-my-desired-project-name-available",
+                    ),
                 ),
             ) from None
         except ProjectNameUnavailableStdlibError:
@@ -605,92 +703,22 @@ class ProjectService:
                     "{projecthelp} for more information."
                 ).format(
                     name=name,
-                    projecthelp=request.help_url(_anchor="project-name"),
+                    projecthelp=request.user_docs_url(
+                        "/project-management/choosing-a-name/",
+                        anchor="why-isnt-my-desired-project-name-available",
+                    ),
                 ),
             ) from None
-        except ProjectNameUnavailableTypoSquattingError as exc:
-            # Don't yet raise an error here, as we want to allow the
-            # user to proceed with the project creation. We'll log a warning
-            # instead.
-            request.log.warning(
-                "ProjectNameUnavailableTypoSquattingError",
-                check_name=exc.check_name,
-                existing_project_name=exc.existing_project_name,
-            )
-            # Send notification to Admins for review
-            notification_service = request.find_service(IAdminNotificationService)
-
-            warehouse_domain = request.registry.settings.get("warehouse.domain")
-            new_project_page = request.route_url(
-                "packaging.project",
-                name=name,
-                _host=warehouse_domain,
-            )
-            new_project_text = (
-                f"During `file_upload`, Project Create for "
-                f"*<{new_project_page}|{name}>* was detected as a potential "
-                f"typo by the `{exc.check_name!r}` check."
-            )
-            existing_project_page = request.route_url(
-                "packaging.project",
-                name=exc.existing_project_name,
-                _host=warehouse_domain,
-            )
-            existing_project_text = (
-                f"<{existing_project_page}|Existing project: "
-                f"{exc.existing_project_name}>"
-            )
-
-            webhook_payload = {
-                "blocks": [
-                    {
-                        "type": "header",
-                        "text": {
-                            "type": "plain_text",
-                            "text": "TypoSnyper :warning:",
-                            "emoji": True,
-                        },
-                    },
-                    {
-                        "type": "section",
-                        "text": {
-                            "type": "mrkdwn",
-                            "text": new_project_text,
-                        },
-                    },
-                    {
-                        "type": "section",
-                        "text": {
-                            "type": "mrkdwn",
-                            "text": existing_project_text,
-                        },
-                    },
-                    {"type": "divider"},
-                    {
-                        "type": "context",
-                        "elements": [
-                            {
-                                "type": "plain_text",
-                                "text": "Once reviewed/confirmed, "
-                                "react to this message with :white_check_mark:",
-                                "emoji": True,
-                            }
-                        ],
-                    },
-                ]
-            }
-            notification_service.send_notification(payload=webhook_payload)
-
-            request.metrics.increment(
-                "warehouse.packaging.services.create_project.typo_squatting",
-                tags=[f"check_name:{exc.check_name!r}"],
-            )
-            # and continue with the project creation
 
         # The project name is valid: create it and add it
         project = Project(name=name)
         self.db.add(project)
-        self.db.flush()  # To get the new ID  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- To get the new ID
+
+        # Look for typo-squatting of a popular project name. The task is only
+        # dispatched once this transaction commits, so we don't annotate or
+        # report a project that was never created.
+        request.task(typo_check_project_name).delay(project.id)
 
         # TODO: This should be handled by some sort of database trigger or a
         #       SQLAlchemy hook or the like instead of doing it inline in this
@@ -710,10 +738,11 @@ class ProjectService:
 
         if organization_id:
             # If an organization ID is provided, we never set the creator to owner
-            self.db.add(
-                OrganizationProject(
-                    organization_id=organization_id, project_id=project.id
-                )
+            organization_service = request.find_service(
+                IOrganizationService, context=None
+            )
+            organization_service.add_organization_project(
+                organization_id=organization_id, project_id=project.id
             )
         elif creator_is_owner:
             # Mark the creator as the newly created project's owner, if configured.
@@ -760,8 +789,17 @@ class ProjectService:
             )
             request.db.delete(stale_publisher)
 
-        if ratelimited:
-            self._hit_ratelimits(request, creator)
+        if identity_limiter is not None:
+            self._hit_ratelimits(request, identity_limiter)
+            request.tm.get().addAfterCommitHook(
+                self._hit_creation_limiters,
+                args=(
+                    self.ratelimiters["project.create.ip"],
+                    self._ip_key(request, identity_limiter),
+                    identity_limiter.limiter,
+                    identity_limiter.identifier,
+                ),
+            )
         return project
 
 
@@ -774,11 +812,17 @@ def project_service_factory(context, request):
         "project.create.ip": request.find_service(
             IRateLimiter, name="project.create.ip", context=None
         ),
+        "project.create.organization": request.find_service(
+            IRateLimiter, name="project.create.organization", context=None
+        ),
+        "project.create.attempt.user": request.find_service(
+            IRateLimiter, name="project.create.attempt.user", context=None
+        ),
+        "project.create.attempt.ip": request.find_service(
+            IRateLimiter, name="project.create.attempt.ip", context=None
+        ),
+        "project.create.attempt.organization": request.find_service(
+            IRateLimiter, name="project.create.attempt.organization", context=None
+        ),
     }
-    query_results_cache = request.find_service(IQueryResultsCache)
-    return ProjectService(
-        request.db,
-        metrics=metrics,
-        ratelimiters=ratelimiters,
-        query_results_cache=query_results_cache,
-    )
+    return ProjectService(request.db, metrics=metrics, ratelimiters=ratelimiters)

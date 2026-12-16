@@ -5,7 +5,6 @@ import os
 import os.path
 import re
 import time
-import types
 import xmlrpc.client
 
 from collections import defaultdict
@@ -16,16 +15,17 @@ from unittest import mock
 import alembic.command
 import click.testing
 import email_validator
-import pretend
 import pyramid.testing
 import pytest
 import stripe
+import structlog
 import transaction
 import webtest as _webtest
 
 from jinja2 import Environment, FileSystemLoader
 from psycopg.errors import InvalidCatalogName
 from pypi_attestations import Attestation, Envelope, Provenance, VerificationMaterial
+from pyramid.decorator import reify
 from pyramid.i18n import TranslationString
 from pyramid.static import ManifestCacheBuster
 from pyramid_jinja2 import IJinja2Environment
@@ -40,6 +40,7 @@ from warehouse import admin, config, static
 from warehouse.accounts import services as account_services
 from warehouse.accounts.interfaces import (
     IDomainStatusService,
+    IEmailReputationService,
     ITokenService,
     IUserService,
 )
@@ -69,42 +70,16 @@ from warehouse.search import services as search_services
 from warehouse.search.interfaces import ISearchService
 from warehouse.subscriptions import services as subscription_services
 from warehouse.subscriptions.interfaces import IBillingService, ISubscriptionService
+from warehouse.tasks import WarehouseTask
 
 from .common.constants import REMOTE_ADDR, REMOTE_ADDR_HASHED
 from .common.db import Session
 from .common.db.accounts import EmailFactory, UserFactory
 from .common.db.ip_addresses import IpAddressFactory
+from .common.forms import FormRequest
 
 _HERE = Path(__file__).parent.resolve()
 _FIXTURES = _HERE / "_fixtures"
-
-
-class _CallRecorder:
-    """Transitional recorder for the ``metrics``, ``pyramid_request``, and
-    ``send_email`` fixtures.
-
-    Wraps a callable -- a real bound method (``metrics``) or a lambda stand-in
-    (``request.task`` / ``request.log`` / ``send_email``) -- so a single object
-    satisfies BOTH the legacy ``pretend``-style
-    ``obj.method.calls == [pretend.call(...)]`` assertions and the modern
-    ``unittest.mock`` API (``assert_called_once_with`` / ``assert_has_calls`` /
-    ``assert_not_called`` / ``call_args_list``). This lets the pretend removal
-    proceed file-by-file rather than as one big-bang sweep; delete it once no
-    ``.calls`` assertions against these fixtures remain.
-    """
-
-    def __init__(self, method):
-        self._mock = mock.MagicMock(wraps=method)
-
-    def __call__(self, *args, **kwargs):
-        return self._mock(*args, **kwargs)
-
-    @property
-    def calls(self):
-        return [pretend.call(*c.args, **c.kwargs) for c in self._mock.call_args_list]
-
-    def __getattr__(self, name):
-        return getattr(self._mock, name)
 
 
 @pytest.fixture(autouse=True)
@@ -129,14 +104,12 @@ def guard_mock_sentinels():
 
 
 @pytest.fixture
-def metrics():
-    """Real ``NullMetrics`` with each method wrapped to record calls.
+def metrics(mocker):
+    """Real ``NullMetrics`` with each method spied on to record calls.
 
-    Replaces the former ``pretend.stub`` metrics fake. Because it is the real
-    ``IMetricsService`` implementation, ``with metrics.timed(...)`` returns a
-    genuine context manager and method signatures are enforced. The
-    ``_CallRecorder`` wrapper keeps the legacy ``.calls`` assertion API working
-    during the migration to ``assert_called_*``.
+    Calls pass through to the real ``IMetricsService`` implementation, so
+    ``with metrics.timed(...)`` returns a genuine context manager and method
+    signatures are enforced.
     """
     service = NullMetrics()
     for name in (
@@ -151,7 +124,7 @@ def metrics():
         "event",
         "service_check",
     ):
-        setattr(service, name, _CallRecorder(getattr(service, name)))
+        mocker.spy(service, name)
     return service
 
 
@@ -184,6 +157,10 @@ def jinja():
         extensions=[
             "jinja2.ext.i18n",
             "warehouse.utils.html.ClientSideIncludeExtension",
+            # Templates rendered through this fixture may grow a {% component %}
+            # tag; without the extension that fails as a TemplateSyntaxError
+            # pointing at the template rather than at this fixture.
+            "pyramid_components.jinja2.ComponentExtension",
         ],
         cache_size=0,
     )
@@ -219,6 +196,7 @@ def pyramid_services(
     query_results_cache_service,
     search_service,
     domain_status_service,
+    email_reputation_service,
     ratelimit_service,
     github_oauth_provider_service,
 ):
@@ -247,12 +225,27 @@ def pyramid_services(
     services.register_service(query_results_cache_service, IQueryResultsCache)
     services.register_service(search_service, ISearchService)
     services.register_service(domain_status_service, IDomainStatusService)
+    services.register_service(email_reputation_service, IEmailReputationService)
+    services.register_service(ratelimit_service, IRateLimiter, name="accounts.register")
     services.register_service(ratelimit_service, IRateLimiter, name="email.add")
+    services.register_service(ratelimit_service, IRateLimiter, name="email.change")
     services.register_service(ratelimit_service, IRateLimiter, name="email.verify")
     services.register_service(
         ratelimit_service, IRateLimiter, name="project.create.user"
     )
     services.register_service(ratelimit_service, IRateLimiter, name="project.create.ip")
+    services.register_service(
+        ratelimit_service, IRateLimiter, name="project.create.organization"
+    )
+    services.register_service(
+        ratelimit_service, IRateLimiter, name="project.create.attempt.user"
+    )
+    services.register_service(
+        ratelimit_service, IRateLimiter, name="project.create.attempt.ip"
+    )
+    services.register_service(
+        ratelimit_service, IRateLimiter, name="project.create.attempt.organization"
+    )
     services.register_service(
         github_oauth_provider_service, IOAuthProviderService, name="github"
     )
@@ -260,13 +253,42 @@ def pyramid_services(
     return services
 
 
+def _request_task_spec(task_func):
+    """Stand-in carrying the signature of the real ``request.task``.
+
+    ``request.task`` is ``functools.partial(_get_task, celery_app)``, and
+    autospeccing a partial checks nothing.
+    """
+
+
+class _DummyRequest(FormRequest):
+    """``FormRequest`` whose ``task`` and ``log`` mocks are built on first use.
+
+    Autospeccing ``WarehouseTask`` or ``BoundLogger`` costs ~15ms each and most
+    tests touch neither.
+    """
+
+    @reify
+    def task(self):
+        task = mock.create_autospec(WarehouseTask, instance=True)
+        task.delay.return_value = None
+        return mock.create_autospec(_request_task_spec, return_value=task)
+
+    @reify
+    def log(self):
+        log = mock.create_autospec(structlog.stdlib.BoundLogger, instance=True)
+        log.bind.return_value = log
+        return log
+
+
 @pytest.fixture
 def pyramid_request(pyramid_services, jinja):
     pyramid.testing.setUp()
-    dummy_request = pyramid.testing.DummyRequest()
+    dummy_request = _DummyRequest()
     dummy_request.find_service = pyramid_services.find_service
     dummy_request.remote_addr = REMOTE_ADDR
     dummy_request.remote_addr_hashed = REMOTE_ADDR_HASHED
+    dummy_request.matched_route = None
     dummy_request.authentication_method = None
     dummy_request._unauthenticated_userid = None
     dummy_request.user = None
@@ -276,23 +298,17 @@ def pyramid_request(pyramid_services, jinja):
 
     dummy_request.registry.registerUtility(jinja, IJinja2Environment, name=".jinja2")
 
-    dummy_request._task_stub = types.SimpleNamespace(
-        delay=_CallRecorder(lambda *a, **kw: None)
-    )
-    dummy_request.task = _CallRecorder(lambda *a, **kw: dummy_request._task_stub)
-    dummy_request.log = types.SimpleNamespace(
-        bind=_CallRecorder(lambda *args, **kwargs: dummy_request.log),
-        info=_CallRecorder(lambda *args, **kwargs: None),
-        warning=_CallRecorder(lambda *args, **kwargs: None),
-        error=_CallRecorder(lambda *args, **kwargs: None),
-        exception=_CallRecorder(lambda *args, **kwargs: None),
-    )
-
     def localize(message, **kwargs):
         ts = TranslationString(message, **kwargs)
         return ts.interpolate()
 
     dummy_request._ = localize
+
+    def user_docs_url(path, anchor=None):
+        url = f"https://docs.pypi.org{path}"
+        return f"{url}#{anchor}" if anchor else url
+
+    dummy_request.user_docs_url = user_docs_url
 
     yield dummy_request
 
@@ -314,10 +330,9 @@ def pyramid_user(pyramid_request):
 
 
 @pytest.fixture
-def cli():
-    runner = click.testing.CliRunner()
-    with runner.isolated_filesystem():
-        yield runner
+def cli(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    return click.testing.CliRunner()
 
 
 @pytest.fixture(scope="session")
@@ -327,14 +342,12 @@ def database(request, worker_id):
     pg_port = config.port or os.environ.get("PGPORT", "5432")
     pg_user = config.user
     pg_db = f"tests-{worker_id}"
-    pg_version = 17
 
     janitor = DatabaseJanitor(
         user=pg_user,
         host=pg_host,
         port=pg_port,
         dbname=pg_db,
-        version=pg_version,
     )
 
     # In case the database already exists, possibly due to an aborted test run,
@@ -381,7 +394,7 @@ def get_app_config(database, nondefaults=None):
         "database.url": database,
         "docs.url": "http://docs.example.com/",
         "ratelimit.url": "memory://",
-        "db_results_cache.url": "redis://redis:0/",
+        "db_results_cache.url": "redis://cache:0/",
         "opensearch.url": "https://localhost/warehouse",
         "files.backend": "warehouse.packaging.services.LocalFileStorage",
         "archive_files.backend": "warehouse.packaging.services.LocalArchiveFileStorage",
@@ -396,11 +409,14 @@ def get_app_config(database, nondefaults=None):
         "mail.backend": "warehouse.email.services.SMTPEmailSender",
         "helpdesk.backend": "warehouse.helpdesk.services.ConsoleHelpDeskService",
         "helpdesk.notification_backend": "warehouse.helpdesk.services.ConsoleAdminNotificationService",  # noqa: E501
-        "files.url": "http://localhost:7000/",
+        "files.url": "http://localhost:7000/{path}",
         "archive_files.url": "http://localhost:7000/archive",
         "sessions.secret": "123456",
         "sessions.url": "redis://localhost:0/",
         "statuspage.url": "https://2p66nmmycsj3.statuspage.io",
+        "warehouse.organizations.service_agreement_survey_url": (
+            "https://example.com/service-agreement-survey"
+        ),
         "warehouse.xmlrpc.cache.url": "redis://localhost:0/",
         "terms.revision": "initial",
         "oidc.jwk_cache_url": "redis://localhost:0/",
@@ -474,8 +490,9 @@ def app_config_dbsession_from_env(database):
         "breached_passwords.backend": "warehouse.accounts.services.NullPasswordBreachedService",  # noqa: E501
         "token.email.secret": "insecure token",
         "token.two_factor.secret": "insecure token",
-        # A running redis service is required for functional web sessions
-        "sessions.url": "redis://redis:0/",
+        "token.remember_device.secret": "insecure token",
+        # A running redis-like service is required for functional web sessions
+        "sessions.url": "redis://cache:0/",
     }
 
     return get_app_config(database, nondefaults)
@@ -619,6 +636,11 @@ def domain_status_service(mocker):
 
 
 @pytest.fixture
+def email_reputation_service():
+    return account_services.NullEmailReputationService()
+
+
+@pytest.fixture
 def ratelimit_service(mocker):
     service = DummyRateLimiter()
     mocker.spy(service, "test")
@@ -693,6 +715,7 @@ def db_request(pyramid_request, db_session, tm):
 def _enable_all_oidc_providers(webtest):
     flags = (
         AdminFlagValue.DISALLOW_ACTIVESTATE_OIDC,
+        AdminFlagValue.DISALLOW_BUILDKITE_OIDC,
         AdminFlagValue.DISALLOW_GITLAB_OIDC,
         AdminFlagValue.DISALLOW_GITHUB_OIDC,
         AdminFlagValue.DISALLOW_GOOGLE_OIDC,
@@ -712,14 +735,13 @@ def _enable_all_oidc_providers(webtest):
 
 
 @pytest.fixture
-def send_email(pyramid_request, monkeypatch):
-    send_email_stub = types.SimpleNamespace(
-        delay=_CallRecorder(lambda *args, **kwargs: None)
+def send_email(pyramid_request, pyramid_config, mocker):
+    send_email_task = mocker.patch.object(warehouse.email, "send_email")
+    pyramid_request.task = mock.create_autospec(
+        _request_task_spec, return_value=send_email_task
     )
-    pyramid_request.task = _CallRecorder(lambda *args, **kwargs: send_email_stub)
-    pyramid_request.registry.settings = {"mail.sender": "noreply@example.com"}
-    monkeypatch.setattr(warehouse.email, "send_email", send_email_stub)
-    return send_email_stub
+    pyramid_request.registry.settings["mail.sender"] = "noreply@example.com"
+    return send_email_task
 
 
 @pytest.fixture
@@ -779,25 +801,23 @@ def tm():
     tm.abort()
 
 
-@pytest.fixture
-def webtest(app_config_dbsession_from_env, tm):
+def _make_webtest(app_config, tm, **settings):
     """
-    This fixture yields a test app with an alternative Pyramid configuration,
-    injecting the database session and transaction manager into the app.
+    Yield a test app with an alternative Pyramid configuration, injecting the
+    database session and transaction manager into the app.
 
     This is because the Warehouse app normally manages its own database session.
 
-    After the fixture has yielded the app, the transaction is rolled back and
-    the database is left in its previous state.
+    After the app has been yielded, the transaction is rolled back and the
+    database is left in its previous state.
     """
-
     # We want to disable anything that relies on TLS here.
-    app_config_dbsession_from_env.add_settings(enforce_https=False)
+    app_config.add_settings(enforce_https=False, **settings)
 
-    app = app_config_dbsession_from_env.make_wsgi_app()
-    engine = app_config_dbsession_from_env.registry["sqlalchemy.engine"]
+    app = app_config.make_wsgi_app()
+    engine = app_config.registry["sqlalchemy.engine"]
 
-    with get_db_session_for_app_config(app_config_dbsession_from_env) as _db_session:
+    with get_db_session_for_app_config(app_config) as _db_session:
         # Register the app with the external test environment, telling
         # request.db to use this db_session and use the Transaction manager.
         testapp = _TestApp(
@@ -814,6 +834,22 @@ def webtest(app_config_dbsession_from_env, tm):
         testapp.close()
 
 
+@pytest.fixture
+def webtest(app_config_dbsession_from_env, tm):
+    yield from _make_webtest(app_config_dbsession_from_env, tm)
+
+
+@pytest.fixture
+def testpypi_webtest(app_config_dbsession_from_env, tm):
+    """
+    As ``webtest``, but with a domain that marks the app as TestPyPI, so
+    templates branching on ``testPyPI`` can be exercised.
+    """
+    yield from _make_webtest(
+        app_config_dbsession_from_env, tm, **{"warehouse.domain": "test.pypi.org"}
+    )
+
+
 class _MockRedis:
     """
     Just enough Redis for our tests.
@@ -823,6 +859,7 @@ class _MockRedis:
 
     def __init__(self, cache=None):
         self.cache = cache
+        self.ttls: dict[str, int] = {}
 
         if not self.cache:  # pragma: no cover
             self.cache = {}
@@ -835,6 +872,7 @@ class _MockRedis:
 
     def delete(self, key):
         del self.cache[key]
+        self.ttls.pop(key, None)
 
     def execute(self):
         pass
@@ -842,8 +880,11 @@ class _MockRedis:
     def exists(self, key):
         return key in self.cache
 
-    def expire(self, _key, _seconds):
-        pass
+    def expire(self, key, seconds, nx=False):
+        if nx and key in self.ttls:
+            return False
+        self.ttls[key] = seconds
+        return True
 
     def from_url(self, _url):
         return self

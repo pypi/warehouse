@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import datetime
+import datetime as dt
 import types
 
 import pytest
@@ -84,6 +84,10 @@ class TestAuthMethodsPredicate:
     def test_rejects_unknown_values(self):
         with pytest.raises(ValueError, match="not a valid AuthenticationMethod"):
             AuthMethodsPredicate({"not-a-real-method"}, None)
+
+    def test_rejects_basic_auth_without_macaroon(self):
+        with pytest.raises(ConfigurationError, match="requires macaroon"):
+            AuthMethodsPredicate({"basic-auth"}, None)
 
 
 class TestAuthMethodsForRoute:
@@ -176,6 +180,10 @@ class TestActiveOrganizationPredicate:
         [
             (True, "require_active_organization = True"),
             (False, "require_active_organization = False"),
+            (
+                "or_awaiting_billing",
+                "require_active_organization = or_awaiting_billing",
+            ),
         ],
     )
     def test_text(self, value, expected):
@@ -183,8 +191,16 @@ class TestActiveOrganizationPredicate:
         assert predicate.text() == expected
         assert predicate.phash() == expected
 
+    def test_unknown_value(self):
+        with pytest.raises(ConfigurationError):
+            ActiveOrganizationPredicate("or_awaiting_biling", None)
+
     def test_disable_predicate(self, db_request, organization):
         predicate = ActiveOrganizationPredicate(False, None)
+        assert predicate(organization, db_request)
+
+    def test_or_awaiting_billing_admits_new_company_org(self, db_request, organization):
+        predicate = ActiveOrganizationPredicate("or_awaiting_billing", None)
         assert predicate(organization, db_request)
 
     def test_inactive_organization(
@@ -204,8 +220,10 @@ class TestActiveOrganizationPredicate:
 
         route_path.assert_called_once_with("manage.organizations")
         assert db_request.session.peek_flash("error") == [
-            "This organization's billing is inactive. Activate billing to "
-            "manage its projects, teams, and members."
+            (
+                "This organization's billing is inactive. Activate billing to "
+                "manage its projects, teams, and members."
+            )
         ]
 
     def test_inactive_subscription(
@@ -224,6 +242,11 @@ class TestActiveOrganizationPredicate:
             predicate(organization, db_request)
 
         route_path.assert_called_once_with("manage.organizations")
+
+        or_awaiting_billing_predicate = ActiveOrganizationPredicate(
+            "or_awaiting_billing", None
+        )
+        assert or_awaiting_billing_predicate(organization, db_request)
 
     def test_active_subscription(
         self,
@@ -244,7 +267,7 @@ class TestActiveOrganizationPredicate:
             # Create an active manual activation
             OrganizationManualActivationFactory(
                 organization=organization,
-                expires=datetime.date(2024, 12, 31),  # Future date
+                expires=dt.date(2024, 12, 31),  # Future date
             )
             predicate = ActiveOrganizationPredicate(True, None)
             assert predicate(organization, db_request)
@@ -264,7 +287,7 @@ class TestActiveOrganizationPredicate:
             # Create an expired manual activation
             OrganizationManualActivationFactory(
                 organization=organization,
-                expires=datetime.date(2023, 12, 31),  # Past date
+                expires=dt.date(2023, 12, 31),  # Past date
             )
             predicate = ActiveOrganizationPredicate(True, None)
             with pytest.raises(HTTPSeeOther):

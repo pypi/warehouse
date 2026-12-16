@@ -1,7 +1,7 @@
 coverage
 factory_boy
 freezegun
-pretend
+inline-snapshot
 pytest
 pytest-icdiff
 pytest-mock

@@ -7,10 +7,12 @@ import re
 from typing import TYPE_CHECKING
 
 from pyramid.httpexceptions import HTTPSeeOther
+from requests.exceptions import RequestException
 from sqlalchemy.sql import func
 
 from warehouse.accounts.services import IUserService
 from warehouse.events.tags import EventTag
+from warehouse.helpdesk.interfaces import IHelpDeskService
 from warehouse.packaging.interfaces import IDocsStorage
 from warehouse.packaging.models import (
     JournalEntry,
@@ -22,6 +24,8 @@ from warehouse.packaging.models import (
 from warehouse.tasks import task
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from pyramid.request import Request
 
 
@@ -33,6 +37,29 @@ def remove_documentation(task, request, project_name):
         storage.remove_by_prefix(f"{project_name}/")
     except Exception as exc:  # noqa: BLE001
         task.retry(exc=exc)
+
+
+@task(
+    bind=True,
+    ignore_result=True,
+    acks_late=True,
+    autoretry_for=(RequestException,),
+    retry_backoff=True,
+)
+def tag_helpscout_conversations(
+    task, request: Request, project_id: UUID, tag: str
+) -> None:
+    """
+    Add a tag to every Help Scout conversation linked to a Project's Observations.
+    """
+    project = request.db.get(Project, project_id)
+    if project is None:
+        return
+
+    helpdesk_service = request.find_service(IHelpDeskService)
+    for observation in project.observations:
+        if url := observation.additional.get("helpscout_conversation_url"):
+            helpdesk_service.add_tag(conversation_url=url, tag=tag)
 
 
 PROJECT_NAME_RE = re.compile(
@@ -69,6 +96,61 @@ def confirm_project(
             f"{error_message} - {confirm!r} is not the same as {project_name!r}",
             queue="error",
         )
+        raise HTTPSeeOther(request.route_path(fail_route, **fail_route_params))
+
+
+#: Acknowledgments the user must check to delete a project, named to match the
+#: ``delete_project_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_PROJECT_ACKNOWLEDGMENTS = (
+    "acknowledge_delete_releases",
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_name_release",
+    "acknowledge_no_reregister",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+#: Acknowledgments the user must check to delete a release, named to match the
+#: ``delete_release_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_RELEASE_ACKNOWLEDGMENTS = (
+    "acknowledge_delete_files",
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+#: Acknowledgments the user must check to delete a file, named to match the
+#: ``delete_file_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_FILE_ACKNOWLEDGMENTS = (
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+
+def confirm_acknowledgments(
+    request,
+    fail_route,
+    field_names,
+    error_message,
+    **fail_route_params,
+):
+    """
+    Require the user to check every acknowledgment box to confirm a destructive
+    action.
+
+    Raises ``HTTPSeeOther`` to ``fail_route`` when any acknowledgment is absent
+    from the POST body. ``fail_route_params`` are the keyword arguments used to
+    build that redirect.
+    """
+    if not all(request.POST.get(field_name) for field_name in field_names):
+        request.session.flash(error_message, queue="error")
         raise HTTPSeeOther(request.route_path(fail_route, **fail_route_params))
 
 
@@ -135,6 +217,11 @@ def quarantine_project(project: Project, request, flash=True) -> None:
     # freeze associated user accounts
     for user in project.users:
         user.is_frozen = True
+
+    request.task(tag_helpscout_conversations).delay(
+        project.id,
+        "quarantined_via_admin" if request.user else "quarantined_via_auto",
+    )
 
     if flash:
         request.session.flash(
@@ -203,6 +290,10 @@ def quarantine_release(release: Release, request, flash: bool = True) -> None:
             action="release quarantined",
             submitted_by=actor,
         )
+    )
+
+    request.task(tag_helpscout_conversations).delay(
+        release.project.id, "quarantined_release_via_admin"
     )
 
     if flash:

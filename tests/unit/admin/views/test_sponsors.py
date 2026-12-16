@@ -4,10 +4,8 @@ import io
 import secrets
 import uuid
 
-from cgi import FieldStorage
 from unittest import TestCase
 
-import pretend
 import pytest
 
 from pyramid.httpexceptions import HTTPNotFound
@@ -15,28 +13,22 @@ from sqlalchemy.exc import NoResultFound
 from webob.multidict import MultiDict
 
 from warehouse.admin.interfaces import ISponsorLogoStorage
+from warehouse.admin.services import LocalSponsorLogoStorage
 from warehouse.admin.views import sponsors as views
 from warehouse.sponsors.models import Sponsor
 
 from ....common.db.sponsors import SponsorFactory
+from ....common.forms import as_posted, file_part
 
-COLOR_LOGO_FILE = FieldStorage()
-COLOR_LOGO_FILE.filename = "colorlogo.png"
-COLOR_LOGO_FILE.file = io.BytesIO(
+PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
     b"\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\xdac\xfc\xcf\xc0P\x0f\x00"
     b"\x04\x85\x01\x80\x84\xa9\x8c!\x00\x00\x00\x00IEND\xaeB`\x82"
 )
-COLOR_LOGO_FILE.type = "image/png"
 
-WHITE_LOGO_FILE = FieldStorage()
-WHITE_LOGO_FILE.filename = "whitelogo.png"
-WHITE_LOGO_FILE.file = io.BytesIO(
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
-    b"\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\xdac\xfc\xcf\xc0P\x0f\x00"
-    b"\x04\x85\x01\x80\x84\xa9\x8c!\x00\x00\x00\x00IEND\xaeB`\x82"
-)
-WHITE_LOGO_FILE.type = "image/png"
+
+def logo(filename):
+    return file_part(io.BytesIO(PNG), filename=filename, type="image/png")
 
 
 class TestSponsorForm(TestCase):
@@ -88,12 +80,41 @@ class TestSponsorForm(TestCase):
 
 class TestSponsorList:
     def test_list_all_sponsors(self, db_request):
-        SponsorFactory.create_batch(5)
-        sponsors = db_request.db.query(Sponsor).order_by(Sponsor.name).all()
+        """
+        Compared as a set: ordering is the next test's business, and the
+        factory draws `name` from a word list, so two of these five can tie
+        on the sort key the view orders by.
+        """
+        sponsors = SponsorFactory.create_batch(5)
 
         result = views.sponsor_list(db_request)
 
-        assert result == {"sponsors": sponsors}
+        assert set(result["sponsors"]) == set(sponsors)
+
+    def test_orders_active_first_then_by_level_then_name(self, db_request):
+        """
+        The template renders this order as-is: active sponsors first, then by
+        level, with sponsors that have no level at the bottom of their half.
+
+        `level_order` is nullable but defaults to 0, so both spellings of "no
+        level" have to sort together, after every real level. The NULL is
+        written after the insert, because the factory's None is dropped at
+        INSERT time in favor of the column default.
+        """
+        third = SponsorFactory.create(name="aardvark", level_order=0)
+        fourth = SponsorFactory.create(name="beetle")
+        fourth.level_order = None
+        first = SponsorFactory.create(name="zebra", level_order=1)
+        second = SponsorFactory.create(name="quokka", level_order=2)
+        # A level ahead of every active sponsor's, to show inactive loses.
+        fifth = SponsorFactory.create(name="dodo", level_order=1, is_active=False)
+        db_request.db.flush()
+        db_request.db.refresh(fourth)
+        assert fourth.level_order is None
+
+        result = views.sponsor_list(db_request)
+
+        assert result["sponsors"] == [first, second, third, fourth, fifth]
 
 
 class TestCreateSponsor:
@@ -115,35 +136,28 @@ class TestCreateSponsor:
         assert isinstance(result["form"], views.SponsorForm)
         assert result["form"].errors
 
-    def test_create_sponsor(self, db_request):
+    def test_create_sponsor(self, db_request, pyramid_services, tmp_path, mocker):
         db_request.method = "POST"
         db_request.POST["name"] = "Sponsor"
         db_request.POST["link_url"] = "https://newsponsor.com"
-        db_request.POST["color_logo"] = COLOR_LOGO_FILE
+        db_request.POST["color_logo"] = logo("colorlogo.png")
         db_request.POST = MultiDict(db_request.POST)
-        db_request.session = pretend.stub(
-            flash=pretend.call_recorder(lambda *a, **kw: None)
+        mocker.spy(db_request.session, "flash")
+        mocker.patch.object(
+            db_request, "route_url", autospec=True, return_value="/admin/sponsors/"
         )
-        db_request.route_url = pretend.call_recorder(lambda r: "/admin/sponsors/")
-        storage_service = pretend.stub(
-            store=pretend.call_recorder(
-                lambda path, file_path, ct: f"http://files/sponsorlogos/{path}"
-            )
-        )
-        db_request.find_service = pretend.call_recorder(
-            lambda svc, name=None, context=None: {
-                ISponsorLogoStorage: storage_service,
-            }.get(svc)
+        pyramid_services.register_service(
+            LocalSponsorLogoStorage(str(tmp_path)), ISponsorLogoStorage
         )
 
         resp = views.create_sponsor(db_request)
 
         assert resp.status_code == 303
         assert resp.location == "/admin/sponsors/"
-        assert db_request.session.flash.calls == [
-            pretend.call("Added new sponsor 'Sponsor'", queue="success")
-        ]
-        assert db_request.route_url.calls == [pretend.call("admin.sponsor.list")]
+        db_request.session.flash.assert_called_once_with(
+            "Added new sponsor 'Sponsor'", queue="success"
+        )
+        db_request.route_url.assert_called_once_with("admin.sponsor.list")
 
 
 class TestEditSponsor:
@@ -164,31 +178,27 @@ class TestEditSponsor:
         with pytest.raises(HTTPNotFound):
             views.edit_sponsor(db_request)
 
-    def test_update_sponsor(self, monkeypatch, db_request):
+    def test_update_sponsor(
+        self, monkeypatch, db_request, pyramid_services, tmp_path, mocker
+    ):
         sponsor = SponsorFactory.create()
         form = views.SponsorForm(MultiDict({}), sponsor)
         data = form.data.copy()
         data["name"] = "New Name"
-        data["white_logo"] = WHITE_LOGO_FILE
-        data["color_logo"] = COLOR_LOGO_FILE
+        data["white_logo"] = logo("whitelogo.png")
+        data["color_logo"] = logo("colorlogo.png")
         db_request.matchdict["sponsor_id"] = sponsor.id
         db_request.method = "POST"
-        db_request.POST = MultiDict(data)
-        db_request.current_route_path = pretend.call_recorder(
-            lambda: f"/admin/sponsors/{sponsor.id}/"
+        db_request.POST = as_posted(data)
+        mocker.patch.object(
+            db_request,
+            "current_route_path",
+            autospec=True,
+            return_value=f"/admin/sponsors/{sponsor.id}/",
         )
-        db_request.session = pretend.stub(
-            flash=pretend.call_recorder(lambda *a, **kw: None)
-        )
-        storage_service = pretend.stub(
-            store=pretend.call_recorder(
-                lambda path, file_path, ct: f"http://files/sponsorlogos/{path}"
-            )
-        )
-        db_request.find_service = pretend.call_recorder(
-            lambda svc, name=None, context=None: {
-                ISponsorLogoStorage: storage_service,
-            }.get(svc)
+        mocker.spy(db_request.session, "flash")
+        pyramid_services.register_service(
+            LocalSponsorLogoStorage(str(tmp_path)), ISponsorLogoStorage
         )
 
         monkeypatch.setattr(secrets, "token_urlsafe", lambda x: "deadbeef")
@@ -202,15 +212,15 @@ class TestEditSponsor:
         assert db_sponsor.name == "New Name"
         assert (
             db_sponsor.white_logo_url
-            == "http://files/sponsorlogos/new-name-white-logo-deadbeef.png"
+            == "http://files:9001/sponsorlogos/new-name-white-logo-deadbeef.png"
         )
         assert (
             db_sponsor.color_logo_url
-            == "http://files/sponsorlogos/new-name-color-logo-deadbeef.png"
+            == "http://files:9001/sponsorlogos/new-name-color-logo-deadbeef.png"
         )
-        assert db_request.session.flash.calls == [
-            pretend.call("Sponsor updated", queue="success")
-        ]
+        db_request.session.flash.assert_called_once_with(
+            "Sponsor updated", queue="success"
+        )
 
     def test_form_errors_if_invalid_post_data(self, db_request):
         sponsor = SponsorFactory.create()
@@ -219,7 +229,7 @@ class TestEditSponsor:
         data["name"] = ""  # name is required
         db_request.matchdict["sponsor_id"] = sponsor.id
         db_request.method = "POST"
-        db_request.POST = MultiDict(data)
+        db_request.POST = as_posted(data)
 
         result = views.edit_sponsor(db_request)
 
@@ -233,15 +243,15 @@ class TestDeleteSponsor:
         with pytest.raises(HTTPNotFound):
             views.delete_sponsor(db_request)
 
-    def test_delete_sponsor(self, db_request):
+    def test_delete_sponsor(self, db_request, mocker):
         sponsor = SponsorFactory.create()
         db_request.matchdict["sponsor_id"] = sponsor.id
         db_request.params = {"sponsor": sponsor.name}
         db_request.method = "POST"
-        db_request.route_url = pretend.call_recorder(lambda s: "/admin/sponsors/")
-        db_request.session = pretend.stub(
-            flash=pretend.call_recorder(lambda *a, **kw: None)
+        mocker.patch.object(
+            db_request, "route_url", autospec=True, return_value="/admin/sponsors/"
         )
+        mocker.spy(db_request.session, "flash")
 
         resp = views.delete_sponsor(db_request)
         with pytest.raises(NoResultFound):
@@ -249,31 +259,34 @@ class TestDeleteSponsor:
 
         assert resp.status_code == 303
         assert resp.location == "/admin/sponsors/"
-        assert db_request.session.flash.calls == [
-            pretend.call(f"Deleted sponsor {sponsor.name}", queue="success")
-        ]
-        assert db_request.route_url.calls == [pretend.call("admin.sponsor.list")]
+        db_request.session.flash.assert_called_once_with(
+            f"Deleted sponsor {sponsor.name}", queue="success"
+        )
+        db_request.route_url.assert_called_once_with("admin.sponsor.list")
 
-    def test_do_not_delete_sponsor_if_invalid_confirmation_param(self, db_request):
+    def test_do_not_delete_sponsor_if_invalid_confirmation_param(
+        self, db_request, mocker
+    ):
         sponsor = SponsorFactory.create()
         db_request.matchdict["sponsor_id"] = sponsor.id
         db_request.params = {"sponsor": "not the sponsor name"}
         db_request.method = "POST"
-        db_request.route_url = pretend.call_recorder(
-            lambda s, sponsor_id: f"/admin/sponsors/{sponsor_id}"
+        mocker.patch.object(
+            db_request,
+            "route_url",
+            autospec=True,
+            side_effect=lambda s, sponsor_id: f"/admin/sponsors/{sponsor_id}",
         )
-        db_request.session = pretend.stub(
-            flash=pretend.call_recorder(lambda *a, **kw: None)
-        )
+        mocker.spy(db_request.session, "flash")
 
         resp = views.delete_sponsor(db_request)
         sponsor = db_request.db.query(Sponsor).filter(Sponsor.id == sponsor.id).one()
 
         assert resp.status_code == 303
         assert resp.location == f"/admin/sponsors/{sponsor.id}"
-        assert db_request.session.flash.calls == [
-            pretend.call("Wrong confirmation input", queue="error")
-        ]
-        assert db_request.route_url.calls == [
-            pretend.call("admin.sponsor.edit", sponsor_id=sponsor.id)
-        ]
+        db_request.session.flash.assert_called_once_with(
+            "Wrong confirmation input", queue="error"
+        )
+        db_request.route_url.assert_called_once_with(
+            "admin.sponsor.edit", sponsor_id=sponsor.id
+        )

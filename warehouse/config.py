@@ -11,7 +11,6 @@ import shlex
 from datetime import timedelta
 from urllib.parse import urlparse, urlunparse  # noqa: TID251
 
-import orjson
 import platformdirs
 import transaction
 
@@ -32,6 +31,10 @@ from warehouse.utils.wsgi import ProxyFixer, VhmRootRemover
 class Environment(enum.StrEnum):
     production = "production"
     development = "development"
+
+
+def _json_dumps_with_newline(value, **kwargs):
+    return json.dumps(value, **kwargs) + "\n"
 
 
 class Configurator(_Configurator):
@@ -74,8 +77,11 @@ class RootFactory:
                 Permissions.AdminMacaroonsInspect,
                 Permissions.AdminMacaroonsRead,
                 Permissions.AdminMacaroonsWrite,
+                Permissions.AdminMalwareReportsRemove,
                 Permissions.AdminObservationsRead,
                 Permissions.AdminObservationsWrite,
+                Permissions.AdminOrganizationApplicationsRead,
+                Permissions.AdminOrganizationApplicationsWrite,
                 Permissions.AdminOrganizationsRead,
                 Permissions.AdminOrganizationsSetLimit,
                 Permissions.AdminOrganizationsWrite,
@@ -89,6 +95,7 @@ class RootFactory:
                 Permissions.AdminProhibitedUsernameRead,
                 Permissions.AdminProhibitedUsernameWrite,
                 Permissions.AdminProjectsDelete,
+                Permissions.AdminProjectsQuarantine,
                 Permissions.AdminProjectsRead,
                 Permissions.AdminProjectsSetLimit,
                 Permissions.AdminProjectsWrite,
@@ -101,6 +108,7 @@ class RootFactory:
                 Permissions.AdminUsersEmailWrite,
                 Permissions.AdminUsersAccountRecoveryWrite,
                 Permissions.AdminUsersRecoveryCodesBurn,
+                Permissions.AdminUsersExport,
                 Permissions.AdminVulnerabilitiesRead,
                 Permissions.AdminVulnerabilitiesWrite,
             ),
@@ -117,6 +125,8 @@ class RootFactory:
                 Permissions.AdminJournalRead,
                 Permissions.AdminObservationsRead,
                 Permissions.AdminObservationsWrite,
+                Permissions.AdminOrganizationApplicationsRead,
+                Permissions.AdminOrganizationApplicationsWrite,
                 Permissions.AdminOrganizationsRead,
                 Permissions.AdminOrganizationsSetLimit,
                 Permissions.AdminOrganizationsWrite,
@@ -126,6 +136,7 @@ class RootFactory:
                 Permissions.AdminProhibitedProjectsRelease,
                 Permissions.AdminProhibitedProjectsUltranormRelease,
                 Permissions.AdminProhibitedUsernameRead,
+                Permissions.AdminProjectsQuarantine,
                 Permissions.AdminProjectsRead,
                 Permissions.AdminProjectsSetLimit,
                 Permissions.AdminRoleAdd,
@@ -150,6 +161,7 @@ class RootFactory:
                 Permissions.AdminJournalRead,
                 Permissions.AdminObservationsRead,
                 Permissions.AdminObservationsWrite,
+                Permissions.AdminOrganizationApplicationsRead,
                 Permissions.AdminOrganizationsRead,
                 Permissions.AdminProhibitedEmailDomainsRead,
                 Permissions.AdminProhibitedProjectsRead,
@@ -165,6 +177,19 @@ class RootFactory:
         ),
         (
             Allow,
+            "group:security",
+            (
+                Permissions.AdminEmailsRead,
+                Permissions.AdminMalwareReportsRemove,
+                Permissions.AdminObservationsRead,
+                Permissions.AdminObservationsWrite,
+                Permissions.AdminProjectsQuarantine,
+                Permissions.AdminProjectsRead,
+                Permissions.AdminUsersRead,
+            ),
+        ),
+        (
+            Allow,
             "group:psf_staff",
             (
                 Permissions.AdminBannerRead,
@@ -172,6 +197,14 @@ class RootFactory:
                 Permissions.AdminDashboardRead,
                 Permissions.AdminSponsorsRead,
                 Permissions.AdminSponsorsWrite,
+            ),
+        ),
+        (
+            Allow,
+            "group:org_application_reviewers",
+            (
+                Permissions.AdminOrganizationApplicationsRead,
+                Permissions.AdminOrganizationApplicationsWrite,
             ),
         ),
         (
@@ -203,6 +236,11 @@ class RootFactory:
         pass
 
 
+def has_root_permission(request, permission):
+    """Check a site-wide permission, ignoring the resource being viewed."""
+    return request.has_permission(permission, RootFactory(request))
+
+
 def require_https_tween_factory(handler, registry):
     if not registry.settings.get("enforce_https", True):
         return handler
@@ -210,7 +248,7 @@ def require_https_tween_factory(handler, registry):
     def require_https_tween(request):
         # If we have an :action URL and we're not using HTTPS, then we want to
         # return a 403 error.
-        if request.params.get(":action", None) and request.scheme != "https":
+        if ":action" in request.params and request.scheme != "https":
             resp = HTTPForbidden(body="SSL is required.", content_type="text/plain")
             resp.status = "403 SSL is required"
             resp.headers["X-Fastly-Error"] = "803"
@@ -464,6 +502,12 @@ def configure(settings=None):
     maybe_set_compound(settings, "breached_emails", "backend", "BREACHED_EMAILS")
     maybe_set_compound(settings, "breached_passwords", "backend", "BREACHED_PASSWORDS")
     maybe_set_compound(settings, "domain_status", "backend", "DOMAIN_STATUS_BACKEND")
+    maybe_set_compound(
+        settings,
+        "email_reputation",
+        "backend",
+        "EMAIL_REPUTATION_BACKEND",
+    )
     maybe_set_compound(settings, "github.oauth", "backend", "GITHUB_OAUTH_BACKEND")
     maybe_set_compound(settings, "gitlab.oauth", "backend", "GITLAB_OAUTH_BACKEND")
     maybe_set(
@@ -552,6 +596,18 @@ def configure(settings=None):
     )
     maybe_set(
         settings,
+        "warehouse.account.email_change_ratelimit_string",
+        "EMAIL_CHANGE_RATELIMIT_STRING",
+        default="5 per 5 minutes, 20 per hour",
+    )
+    maybe_set(
+        settings,
+        "warehouse.account.email_reputation_ratelimit_string",
+        "EMAIL_REPUTATION_RATELIMIT_STRING",
+        default="100 per hour",
+    )
+    maybe_set(
+        settings,
         "warehouse.account.accounts_search_ratelimit_string",
         "ACCOUNTS_SEARCH_RATELIMIT_STRING",
         default="100 per hour",
@@ -561,6 +617,18 @@ def configure(settings=None):
         "warehouse.account.password_reset_ratelimit_string",
         "PASSWORD_RESET_RATELIMIT_STRING",
         default="5 per day",
+    )
+    maybe_set(
+        settings,
+        "warehouse.account.password_reset_ip_ratelimit_string",
+        "PASSWORD_RESET_IP_RATELIMIT_STRING",
+        default="10 per hour",
+    )
+    maybe_set(
+        settings,
+        "warehouse.account.register_ratelimit_string",
+        "REGISTER_RATELIMIT_STRING",
+        default="10 per 5 minutes, 30 per hour",
     )
     maybe_set(
         settings,
@@ -588,6 +656,30 @@ def configure(settings=None):
     )
     maybe_set(
         settings,
+        "warehouse.packaging.project_create_organization_ratelimit_string",
+        "PROJECT_CREATE_ORGANIZATION_RATELIMIT_STRING",
+        default="10 per day",
+    )
+    maybe_set(
+        settings,
+        "warehouse.packaging.project_create_attempt_user_ratelimit_string",
+        "PROJECT_CREATE_ATTEMPT_USER_RATELIMIT_STRING",
+        default="100 per hour",
+    )
+    maybe_set(
+        settings,
+        "warehouse.packaging.project_create_attempt_ip_ratelimit_string",
+        "PROJECT_CREATE_ATTEMPT_IP_RATELIMIT_STRING",
+        default="200 per hour",
+    )
+    maybe_set(
+        settings,
+        "warehouse.packaging.project_create_attempt_organization_ratelimit_string",
+        "PROJECT_CREATE_ATTEMPT_ORGANIZATION_RATELIMIT_STRING",
+        default="50 per day",
+    )
+    maybe_set(
+        settings,
         "warehouse.search.ratelimit_string",
         "SEARCH_RATELIMIT_STRING",
         default="5 per second",
@@ -602,6 +694,11 @@ def configure(settings=None):
         "ORGANIZATION_MAX_UNDECIDED_APPLICATIONS",
         coercer=int,
         default=3,
+    )
+    maybe_set(
+        settings,
+        "warehouse.organizations.service_agreement_survey_url",
+        "ORGANIZATION_SERVICE_AGREEMENT_SURVEY_URL",
     )
 
     # Add the settings we use when the environment is set to development.
@@ -729,6 +826,7 @@ def configure(settings=None):
     jglobals.setdefault("gravatar", "warehouse.utils.gravatar:gravatar")
     jglobals.setdefault("gravatar_profile", "warehouse.utils.gravatar:profile")
     jglobals.setdefault("now", "warehouse.utils:now")
+    jglobals.setdefault("has_root_permission", "warehouse.config:has_root_permission")
 
     # And some enums to reuse in the templates
     jglobals.setdefault("AdminFlagValue", "warehouse.admin.flags:AdminFlagValue")
@@ -744,6 +842,7 @@ def configure(settings=None):
     jglobals.setdefault(
         "OrganizationType", "warehouse.organizations.models:OrganizationType"
     )
+    jglobals.setdefault("RateLimitPeriod", "warehouse.constants:RateLimitPeriod")
     jglobals.setdefault(
         "RoleInvitationStatus", "warehouse.packaging.models:RoleInvitationStatus"
     )
@@ -757,13 +856,25 @@ def configure(settings=None):
     config.add_jinja2_search_path("warehouse:templates", name=".txt")
     config.add_jinja2_search_path("warehouse:templates", name=".xml")
 
-    # We want to configure our JSON renderer to sort the keys, and also to use
-    # an ultra compact serialization format.
+    # Configure the default JSON renderer to sort keys and use compact output.
     config.add_renderer(
         "json",
         renderers.JSON(
-            serializer=orjson.dumps,
-            option=orjson.OPT_SORT_KEYS | orjson.OPT_APPEND_NEWLINE,
+            serializer=json.dumps,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+    )
+
+    # Match the behavior of the previous serializer (orjson).
+    config.add_renderer(
+        "json-with-newline",
+        renderers.JSON(
+            serializer=_json_dumps_with_newline,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
         ),
     )
 

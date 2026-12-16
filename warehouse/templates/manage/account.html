@@ -1,16 +1,4 @@
-{#
- # Licensed under the Apache License, Version 2.0 (the "License");
- # you may not use this file except in compliance with the License.
- # You may obtain a copy of the License at
- #
- # http://www.apache.org/licenses/LICENSE-2.0
- #
- # Unless required by applicable law or agreed to in writing, software
- # distributed under the License is distributed on an "AS IS" BASIS,
- # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- # See the License for the specific language governing permissions and
- # limitations under the License.
--#}
+{# SPDX-License-Identifier: Apache-2.0 -#}
 {% extends "manage_base.html" %}
 {% set user = request.user %}
 {% set title = gettext("Account settings") %}
@@ -245,6 +233,8 @@
     {% set alt = gettext("Avatar for {user} from gravatar.com").format(user=user.name|default(user.username, true)) %}
     <div class="gravatar-form">
       <img src="{{ gravatar(request, user.email, size=140) }}"
+           srcset="{{ gravatar(request, user.email, size=280) }} 2x,
+                   {{ gravatar(request, user.email, size=420) }} 3x"
            alt="{{ alt }}"
            title="{{ alt }}"
            class="gravatar-form__image">
@@ -625,7 +615,7 @@
 <section id="api-tokens">
   <h2>{% trans %}API tokens{% endtrans %}</h2>
   <p>
-    {% trans %}API tokens provide an alternative way to authenticate when uploading packages to PyPI.{% endtrans %} <a href="{{ request.help_url(_anchor='apitoken') }}">{% trans %}Learn more about API tokens{% endtrans %}</a>.
+    {% trans %}API tokens provide an alternative way to authenticate when uploading packages to PyPI.{% endtrans %} <a href="{{ request.user_docs_url('/publishing/publishing-to-pypi/', anchor='using-an-api-token') }}">{% trans %}Learn more about API tokens{% endtrans %}</a>.
   </p>
   {% if user.macaroons|length > 0 %}
     <table class="table table--api-tokens">
@@ -939,8 +929,8 @@
 {% endif %}
 {%- endmacro %}
 <p>
-  {% trans faq_url=request.help_url(_anchor='suspicious-activity') %}
-  Events appear here as security-related actions occur on your account. If you notice anything suspicious, please <a href="{{ faq_url }}">secure your account</a> as soon as possible.
+  {% trans docs_url=request.user_docs_url('/your-account/security-alerts/') %}
+  Events appear here as security-related actions occur on your account. If you notice anything suspicious, please <a href="{{ docs_url }}">secure your account</a> as soon as possible.
 {% endtrans %}
 </p>
 <table class="table table--security-logs">

@@ -10,6 +10,7 @@ Originally scoped to `manage/views`, some helpers here (e.g.
 from __future__ import annotations
 
 import typing
+import uuid
 
 from sqlalchemy import func
 
@@ -19,6 +20,7 @@ from warehouse.events.tags import EventTag
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
     Organization,
+    OrganizationDeactivationReason,
     OrganizationRole,
     OrganizationRoleType,
     Team,
@@ -32,6 +34,32 @@ from warehouse.subscriptions.models import StripeSubscriptionStatus
 
 if typing.TYPE_CHECKING:
     from pyramid.request import Request
+
+
+def parse_uuid(value: str) -> uuid.UUID | None:
+    """
+    Return a posted id as a UUID, or None when it can't be one.
+
+    A non-UUID string fails in Postgres instead of finding no row.
+    """
+    try:
+        return uuid.UUID(value)
+    except ValueError, TypeError, AttributeError:
+        return None
+
+
+def parse_int(value: str) -> int | None:
+    """
+    Return ``value`` as an int, or None when it isn't one that fits a Postgres
+    ``integer``.
+    """
+    try:
+        parsed = int(value)
+    except ValueError, TypeError:
+        return None
+    if not -(2**31) <= parsed < 2**31:
+        return None
+    return parsed
 
 
 def project_owners(request, project):
@@ -89,21 +117,39 @@ def deactivate_organization_for_owner_removal(
             "reason": reason,
         },
     )
-    organization.is_active = False
+    if organization.is_active:
+        organization.deactivate(OrganizationDeactivationReason.OwnerRemoved)
+        organization.record_event(
+            tag=EventTag.Organization.OrganizationDeactivate,
+            request=request,
+            additional={
+                "reason": OrganizationDeactivationReason.OwnerRemoved.value,
+                "deactivated_by_user_id": str(request.user.id),
+            },
+        )
 
 
 def add_organization_project_and_notify(
-    request: Request, organization: Organization, project: Project
+    request: Request,
+    organization: Organization,
+    project: Project,
+    *,
+    link: bool = True,
 ) -> None:
     """Associate ``project`` with ``organization``, record events, and notify owners.
 
     Shared by the manage-side "add project to organization" and "transfer
     project to organization" flows and the admin prohibited-name release flow.
+
+    Pass ``link=False`` when the ``OrganizationProject`` association was
+    already created by the caller (e.g. ``create_project(organization_id=...)``
+    links inline), so it isn't linked twice.
     """
-    organization_service = request.find_service(IOrganizationService, context=None)
-    organization_service.add_organization_project(
-        organization_id=organization.id, project_id=project.id
-    )
+    if link:
+        organization_service = request.find_service(IOrganizationService, context=None)
+        organization_service.add_organization_project(
+            organization_id=organization.id, project_id=project.id
+        )
 
     organization.record_event(
         tag=EventTag.Organization.OrganizationProjectAdd,
@@ -130,6 +176,7 @@ def add_organization_project_and_notify(
         owner_users,
         organization_name=organization.name,
         project_name=project.name,
+        submitter_username=request.user.username,
     )
 
 
@@ -209,12 +256,6 @@ def user_projects(request):
         .filter(Role.role_name == "Owner", Role.user == request.user)
     )
 
-    projects_collaborator = (
-        request.db.query(Project.id)
-        .join(Role.project)
-        .filter(Role.user == request.user)
-    )
-
     with_sole_owner = (
         # Select projects having just one owner.
         request.db.query(Role.project_id)
@@ -280,7 +321,6 @@ def user_projects(request):
     )
 
     projects_owned = projects_owned.subquery()
-    projects_collaborator = projects_collaborator.subquery()
     with_sole_owner = with_sole_owner.subquery()
 
     return {

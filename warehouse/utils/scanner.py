@@ -16,9 +16,36 @@ logger = structlog.get_logger(__name__)
 # YARA rules directory
 _RULES_DIR = Path(__file__).parent / "scanner_rules"
 
-# Extensions to scan inside archives. Python source (.py) for source-level
-# rules (e.g. pyarmor), and .pye for SourceDefender-encrypted files.
-_SCAN_EXTENSIONS = {".py", ".pye"}
+# Extensions and filenames to scan inside archives.
+_SCAN_TARGETS = {
+    # Python source for source-level rules (e.g. pyarmor)
+    ".py",
+    # .pye for SourceDefender-encrypted files
+    ".pye",
+    # Different textual files for common places where PyPI tokens are accidentally left.
+    ".md",
+    ".rst",
+    ".env",
+    ".txt",
+    ".pypirc",
+    ".toml",
+    ".cfg",
+    ".conf",
+    # Popular script extensions
+    ".sh",
+    ".bash",
+    ".ksh",
+    ".zsh",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".mk",  # Makefile extensions
+    # All names are lowercased for case-insensitive matching
+    # which can only improve the detection
+    "makefile",
+    "metadata",
+    "pkg-info",
+}
 
 # Max size of individual file to scan inside archive (5 MiB)
 _SCAN_MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -61,6 +88,7 @@ def compile_rules(rules_dir: Path = _RULES_DIR) -> yara_x.Rules | None:
             logger.warning("No YARA rule files found", rules_dir=str(rules_dir))
             return None
         compiler = yara_x.Compiler()
+        compiler.define_global("filename", "")
         for rule_file in rule_files:
             compiler.add_source(rule_file.read_text())
         return compiler.build()
@@ -73,15 +101,25 @@ def compile_rules(rules_dir: Path = _RULES_DIR) -> yara_x.Rules | None:
 _rules = compile_rules()
 
 
+def _should_scan_member(path: Path) -> bool:
+    """Check if a member path is scannable based on its extension or name."""
+    ext = path.suffix.lower()
+    return (
+        ext in _SCAN_TARGETS
+        # Names like "METADATA", ".env" have empty suffix
+        or path.name.lower() in _SCAN_TARGETS
+    )
+
+
 def iter_zip_members(zfp: zipfile.ZipFile) -> typing.Iterator[tuple[str, int, bytes]]:
     """Yield (name, size, data) for scannable files in a ZipFile."""
     for entry in zfp.infolist():
         if entry.is_dir():
             continue
-        ext = Path(entry.filename).suffix.lower()
-        if ext not in _SCAN_EXTENSIONS:
+        path = Path(entry.filename)
+        if not _should_scan_member(path):
             continue
-        data = zfp.read(entry.filename)
+        data = zfp.read(entry)
         yield entry.filename, len(data), data
 
 
@@ -90,8 +128,8 @@ def iter_tar_members(tar: tarfile.TarFile) -> typing.Iterator[tuple[str, int, by
     for member in tar.getmembers():
         if not member.isfile():
             continue
-        ext = Path(member.name).suffix.lower()
-        if ext not in _SCAN_EXTENSIONS:
+        path = Path(member.name)
+        if not _should_scan_member(path):
             continue
         f = tar.extractfile(member)
         if f is None:  # pragma: no cover
@@ -100,7 +138,7 @@ def iter_tar_members(tar: tarfile.TarFile) -> typing.Iterator[tuple[str, int, by
         yield member.name, len(data), data
 
 
-def _timed_scan(yx_scanner, data, *, metrics, check_type):
+def _timed_scan(yx_scanner, data, *, metrics, check_type, filename: str | None = None):
     """Run a single YARA scan and time it under ``warehouse.upload.yara.check``.
 
     ``check_type`` identifies which path the scan is on so we can tell which
@@ -118,6 +156,9 @@ def _timed_scan(yx_scanner, data, *, metrics, check_type):
         else contextlib.nullcontext()
     )
     with timer:
+        # No rule uses the variable
+        with contextlib.suppress(ValueError):
+            yx_scanner.set_global("filename", filename or "")
         return yx_scanner.scan(data)
 
 
@@ -137,7 +178,12 @@ def check_members(
     If ``metrics`` is provided, the whole scan (member read + YARA match) is
     timed under ``warehouse.upload.yara.scan``, tagged with ``archive_type``.
     This is the single umbrella metric for all YARA work per upload; emitting
-    it here ensures every caller of the scanner gets it for free.
+    it here ensures every caller of the scanner gets it for free. The bytes
+    and member count scanned, and the number of oversized members skipped,
+    go to ``warehouse.upload.yara.bytes``, ``.members`` and ``.skipped``.
+    ``.largest_member`` is the biggest member read, oversized ones included,
+    since the iterators read a member in full before its size is checked.
+    A ``yara_x.ScanError`` increments ``warehouse.upload.yara.error``.
     """
     rules = rules or _rules
     if rules is None:
@@ -156,11 +202,14 @@ def check_members(
     materialized: list[tuple[str, int, bytes]] = []
     total_size = 0
     overflow = False
+    scanned_bytes = scanned_members = skipped_members = largest_member = 0
 
     try:
         with timer_cm:
             for name, size, data in members:
+                largest_member = max(largest_member, size)
                 if size > _SCAN_MAX_FILE_SIZE:
+                    skipped_members += 1
                     logger.info(
                         "Skipping oversized file in YARA scan",
                         member=name,
@@ -170,6 +219,9 @@ def check_members(
                     )
                     continue
 
+                scanned_bytes += len(data)
+                scanned_members += 1
+
                 if overflow:
                     # Over the size cap — scan each file individually.
                     results = _timed_scan(
@@ -177,6 +229,7 @@ def check_members(
                         data,
                         metrics=metrics,
                         check_type="per_file_overflow",
+                        filename=name,
                     )
                     for matched_rule in results.matching_rules:
                         return YaraMatch(
@@ -198,6 +251,7 @@ def check_members(
                             m_data,
                             metrics=metrics,
                             check_type="per_file_overflow",
+                            filename=m_name,
                         )
                         for matched_rule in results.matching_rules:
                             return YaraMatch(
@@ -222,6 +276,7 @@ def check_members(
                         data,
                         metrics=metrics,
                         check_type="per_file_attribution",
+                        filename=name,
                     )
                     for matched_rule in results.matching_rules:
                         return YaraMatch(
@@ -235,7 +290,23 @@ def check_members(
 
     except yara_x.ScanError:
         logger.exception("YARA-X scan failed", archive=archive_name)
+        if metrics is not None:
+            metrics.increment(
+                "warehouse.upload.yara.error", tags=[f"archive_type:{archive_type}"]
+            )
         return None
+    finally:
+        if metrics is not None:
+            tags = [f"archive_type:{archive_type}"]
+            metrics.histogram("warehouse.upload.yara.bytes", scanned_bytes, tags)
+            metrics.histogram("warehouse.upload.yara.members", scanned_members, tags)
+            metrics.histogram(
+                "warehouse.upload.yara.largest_member", largest_member, tags
+            )
+            if skipped_members:
+                metrics.increment(
+                    "warehouse.upload.yara.skipped", skipped_members, tags
+                )
 
     # Overflow path completed with no matches found.
     return None
@@ -299,6 +370,9 @@ def scan_archive(
         # Either the bulk scan matched, or we're over the size cap —
         # scan individual files.
         for name, _size, data in scannable:
+            # No rule uses the variable
+            with contextlib.suppress(ValueError):
+                yx_scanner.set_global("filename", name)
             results = yx_scanner.scan(data)
             if results.matching_rules:
                 matches.append((name, [r.identifier for r in results.matching_rules]))

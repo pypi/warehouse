@@ -12,6 +12,7 @@ def test_routes(warehouse, mocker):
     settings = {
         "docs.url": docs_route_url,
         "files.url": "https://files.example.com/packages/{path}",
+        "userdocs.domain": "https://docs.example.com",
     }
     if warehouse:
         settings["warehouse.domain"] = warehouse
@@ -34,8 +35,10 @@ def test_routes(warehouse, mocker):
 
     includeme(config)
 
-    assert config.add_route.call_args_list == [
-        mocker.call("health", "/_health/"),
+    # Health routing is exercised through HTTP in tests/functional/test_basic.py.
+    assert [
+        call for call in config.add_route.call_args_list if call.args[0] != "health"
+    ] == [
         mocker.call("force-status", r"/_force-status/{status:[45]\d\d}/"),
         mocker.call("index", "/", domain=warehouse),
         mocker.call("locale", "/locale/", domain=warehouse),
@@ -668,16 +671,16 @@ def test_routes(warehouse, mocker):
             view_kw={"has_translations": True},
         ),
         mocker.call(
-            "help",
-            "/help/",
-            "pages/help.html",
+            "security",
+            "/security/",
+            "pages/security.html",
             route_kw={"domain": warehouse},
             view_kw={"has_translations": True},
         ),
         mocker.call(
-            "security",
-            "/security/",
-            "pages/security.html",
+            "organizations",
+            "/organizations/",
+            "pages/organizations.html",
             route_kw={"domain": warehouse},
             view_kw={"has_translations": True},
         ),
@@ -698,6 +701,7 @@ def test_routes(warehouse, mocker):
     ]
 
     assert config.add_redirect.call_args_list == [
+        mocker.call("/help/", "https://docs.example.com/", domain=warehouse),
         mocker.call("/sponsor/", "/sponsors/", domain=warehouse),
         mocker.call("/u/{username}/", "/user/{username}/", domain=warehouse),
         mocker.call("/2fa/", "/manage/account/two-factor/", domain=warehouse),

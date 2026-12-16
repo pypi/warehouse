@@ -18,8 +18,16 @@ skip = [
 
 [tool.coverage.run]
 branch = true
-dynamic_context = "test_function"
-source = ["warehouse", "tests"]
+# Empty unless COVERAGE_DYNAMIC_CONTEXT is set (bin/tests sets it for
+# COVERAGE_HTML=yes). Without dynamic contexts coverage can use the faster
+# sys.monitoring core on Python 3.14+; with them it falls back to ctrace.
+dynamic_context = "${COVERAGE_DYNAMIC_CONTEXT-}"
+source = ["warehouse", "tests", "pyramid_components/tests"]
+# Resolved by import location rather than by path. pyramid_components is installed
+# editable from `pyramid_components/src/`, and under CI the container's working
+# directory is the checkout while the import resolves to the image copy, so a plain
+# `source` entry measures none of it and still reports 100%.
+source_pkgs = ["pyramid_components"]
 omit = [
   # We don't want to get coverage information for our migrations.
   "warehouse/migrations/*",
@@ -65,8 +73,11 @@ extend_exclude = "warehouse/templates/api/simple/*"
 # T028: Handled by warehouse config. See: https://github.com/pypi/warehouse/pull/14709
 ignore = "H006,T002,T003,T028"
 
-[tool.mypy]
-python_version = "3.14"
+[tool.inline-snapshot]
+format-command = "ruff format --stdin-filename {filename}"
+
+[tool.mypy]  # tombi: lint.rules.schema-resolution.disabled = true
+python_version = "3.15"
 warn_unreachable = true
 warn_unused_configs = true
 warn_unused_ignores = true
@@ -109,9 +120,9 @@ ignore_missing_imports = true
 # See: https://github.com/jazzband/pip-tools/issues/989
 allow-unsafe = true
 
-[tool.pytest]
+[tool.pytest]  # tombi: lint.rules.schema-resolution.disabled = true
 addopts = [
-  "--allow-hosts=localhost,::1,stripe,redis",
+  "--allow-hosts=localhost,::1,stripe,cache",
   "--disable-socket",
   "--durations=20",
   "--numprocesses=auto",
@@ -143,11 +154,16 @@ markers = [
   "unit: Quick running unit tests which test small units of functionality.",
 ]
 strict = true
-testpaths = ["tests/"]
+# pyramid_components ships its own suite under its (src-layout) project dir; it is
+# collected here alongside warehouse's. Its tests are rootless (no __init__.py), so
+# they import as bare `test_*` modules and never collide with warehouse's `tests.*`
+# package namespace. The package itself resolves via PYTHONPATH (see Dockerfile).
+# See: https://docs.pytest.org/en/stable/reference/customize.html#pyproject-toml
+testpaths = ["pyramid_components/tests/", "tests/"]
 
-[tool.ruff]
+[tool.ruff]  # tombi: lint.rules.schema-resolution.disabled = true
 cache-dir = ".cache/ruff"
-target-version = "py314"
+target-version = "py315"
 
 [tool.ruff.lint]
 # enable ALL lints by default, then opt out of ones we don't want to use so that we
@@ -174,6 +190,7 @@ ignore = [
   "PLR0911",  # too many return statements; I'm suspect on the value of the "too many X" rules
   "PLR0912",  # too many branches; I'm suspect on the value of the "too many X" rules
   "PLR0913",  # too many arguments; I'm suspect on the value of the "too many X" rules
+  "PLR0917",  # too many positional arguments; same rationale as PLR0913 above
   "PLR0915",  # too many statements; I'm suspect on the value of the "too many X" rules
   "PLR2004",  # we use a lot of magic values, maybe we shouldn't but for now allow it
   "PLW1641",  # we don't need every object to implement __hash__
@@ -183,6 +200,7 @@ ignore = [
   "D",  # requires doc strings, super high error rate for us and not much value
   "COM812",  # incompatible with the formatter, no idea why this even exists
   "COM819",  # redundant with the formatter, also no idea why this even exists
+  "CPY001",  # SPDX license headers are checked across languages by bin/licenses
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -191,6 +209,11 @@ ignore = [
 
 # INP001: Our migrations are scripts not files that are part of a package
 "warehouse/migrations/**/*.py" = ["INP001"]
+
+# INP001: pyramid_components' tests are intentionally rootless (no __init__.py) so
+# their modules import as bare `test_*` and never collide with warehouse's `tests.*`
+# package namespace under pytest's prepend import mode.
+"pyramid_components/tests/**/*.py" = ["INP001"]
 
 # The warehouse cli can use print to give feedback to the user.
 # The warehouse cli also defers imports on purpose.
@@ -216,7 +239,7 @@ ignore = [
   "S108",  # tests use hardcoded tmp paths that get stubbed out
   "S303",  # strength of the hash functions used in tests doesn't matter
   "S311",  # tests don't need cryptographically strong randomness
-  "S324"  # strength of the hash functions used in tests doesn't matter
+  "S324",  # strength of the hash functions used in tests doesn't matter
 ]
 
 [tool.ruff.lint.isort]
@@ -236,3 +259,4 @@ classmethod-decorators = [
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "urllib.parse.urlparse".msg = "Prefer `urllib3.util.parse_url` over `urllib.parse.urlparse`"
+"pretend".msg = "Use pytest-mock or real objects instead of `pretend`, see #18880"

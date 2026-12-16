@@ -60,6 +60,11 @@ def includeme(config):
         domain=warehouse,
     )
     config.add_route(
+        "admin.organization.reactivate",
+        "/admin/organizations/{organization_id}/reactivate/",
+        domain=warehouse,
+    )
+    config.add_route(
         "admin.organization.set_upload_limit",
         "/admin/organizations/{organization_id}/set_upload_limit/",
         domain=warehouse,
@@ -67,6 +72,11 @@ def includeme(config):
     config.add_route(
         "admin.organization.set_total_size_limit",
         "/admin/organizations/{organization_id}/set_total_size_limit/",
+        domain=warehouse,
+    )
+    config.add_route(
+        "admin.organization.set_project_create_ratelimit",
+        "/admin/organizations/{organization_id}/set_project_create_ratelimit/",
         domain=warehouse,
     )
     config.add_route(
@@ -78,6 +88,9 @@ def includeme(config):
         "admin.organization.delete_oidc_issuer",
         "/admin/organizations/{organization_id}/oidc-issuers/{issuer_id}/delete/",
         domain=warehouse,
+    )
+    config.add_route(
+        "admin.organization_name.list", "/admin/organization_names/", domain=warehouse
     )
 
     config.add_route(
@@ -118,12 +131,27 @@ def includeme(config):
         "/admin/organization_applications/{organization_application_id}/addnote/",
         domain=warehouse,
     )
+    config.add_route(
+        "admin.organization_application.requestmoreinfo.preview",
+        (
+            "/admin/organization_applications/{organization_application_id}"
+            "/requestmoreinfo/preview/"
+        ),
+        domain=warehouse,
+    )
 
     # User related Admin pages
     config.add_route("admin.user.list", "/admin/users/", domain=warehouse)
     config.add_route(
         "admin.user.detail",
         "/admin/users/{username}/",
+        domain=warehouse,
+        factory="warehouse.accounts.models:UserFactory",
+        traverse="/{username}",
+    )
+    config.add_route(
+        "admin.user.export",
+        "/admin/users/{username}/export/",
         domain=warehouse,
         factory="warehouse.accounts.models:UserFactory",
         traverse="/{username}",
@@ -173,6 +201,13 @@ def includeme(config):
     config.add_route(
         "admin.user.reset_password",
         "/admin/users/{username}/reset_password/",
+        domain=warehouse,
+        factory="warehouse.accounts.models:UserFactory",
+        traverse="/{username}",
+    )
+    config.add_route(
+        "admin.user.set_project_create_ratelimit",
+        "/admin/users/{username}/set_project_create_ratelimit/",
         domain=warehouse,
         factory="warehouse.accounts.models:UserFactory",
         traverse="/{username}",

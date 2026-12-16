@@ -6,6 +6,7 @@ import sentry_sdk
 from sqlalchemy.exc import NoResultFound
 
 from warehouse.ip_addresses.models import IpAddress
+from warehouse.packaging.models import JournalEntry
 from warehouse.utils import wsgi
 
 from ...common.constants import REMOTE_ADDR, REMOTE_ADDR_HASHED, REMOTE_ADDR_SALTED
@@ -173,6 +174,18 @@ class TestProxyFixer:
             start_response,
         )
 
+    def test_removes_sentry_trace_header(self, mocker):
+        app = mocker.Mock()
+        environ = {
+            "HTTP_SENTRY_TRACE": "0123456789abcdef0123456789abcdef-0123456789abcdef-1",
+            "HTTP_SOME_OTHER_HEADER": "woop",
+        }
+        start_response = mocker.sentinel.start_response
+
+        wsgi.ProxyFixer(app, token=None, ip_salt="pepa")(environ, start_response)
+
+        app.assert_called_once_with({"HTTP_SOME_OTHER_HEADER": "woop"}, start_response)
+
 
 class TestVhmRootRemover:
     def test_removes_header(self, mocker):
@@ -263,6 +276,19 @@ def test_ip_address_updates_metadata_on_existing(db_request):
     assert result.id == existing.id
     assert result.hashed_ip_address == "newhash"
     assert result.geoip_info == {"city": "NewCity"}
+
+
+def test_ip_address_does_not_flush_pending_journals(db_request):
+    """Resolving the IP must leave a pending JournalEntry unflushed."""
+    entry = JournalEntry(name="foo", action="create")
+    db_request.db.add(entry)
+    db_request.remote_addr = "192.0.2.69"
+    db_request.remote_addr_hashed = "deadbeef"
+
+    wsgi._ip_address(db_request)
+
+    # Still in session.new means it wasn't flushed, so no advisory lock was taken.
+    assert entry in db_request.db.new
 
 
 def test_remote_addr_hashed(pyramid_request):

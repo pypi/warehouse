@@ -57,13 +57,13 @@
               {% endtrans %}
             </p>
             <p>
-              {% trans href=request.route_path('help') + "#project_in_quarantine" %}
-              Read more in the <a href="{{ href }}">project in quarantine</a> help article.
+              {% trans href=request.user_docs_url('/project-management/troubleshooting/', anchor='my-project-or-release-says-its-in-quarantine-what-does-that-mean') %}
+              Read more in the <a href="{{ href }}">project in quarantine</a> documentation.
             {% endtrans %}
           </p>
         </div>
       {% elif project.lifecycle_status in ["archived", "archived-noindex"] %}
-        <div class="callout-block callout-block--warning">
+        <div class="callout-block callout-block--neutral">
           <p>{% trans %}This project has been archived.{% endtrans %}</p>
         </div>
       {% endif %}

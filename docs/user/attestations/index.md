@@ -1,6 +1,8 @@
 ---
-title: Introduction
+title: Introduction to Attestations
 ---
+
+# Introduction to Attestations
 
 These pages document PyPI's implementation of digital attestations ([PEP 740]),
 including in-toto attestation predicates specific to PyPI itself.
@@ -42,6 +44,12 @@ Publisher identities:
 * [GitLab CI/CD]
 * [Google Cloud]
 
+!!! note
+
+    [ActiveState] is a supported Trusted Publisher, but does not currently
+    produce attestations. Files published from ActiveState will not display
+    attestations on PyPI.
+
 [in-toto Attestation Framework]: https://github.com/in-toto/attestation/blob/main/spec/README.md
 
 [PEP 740]: https://peps.python.org/pep-0740/
@@ -60,3 +68,4 @@ Publisher identities:
 
 [Google Cloud]: ../trusted-publishers/using-a-publisher.md#google-cloud
 
+[ActiveState]: ../trusted-publishers/using-a-publisher.md#activestate

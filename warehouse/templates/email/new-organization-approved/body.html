@@ -1,9 +1,34 @@
 {# SPDX-License-Identifier: Apache-2.0 -#}
 {% extends "email/_base/body.html" %}
+{% from "email/_base/paragraphs.html" import paragraphs %}
+{% set domain = request.registry.settings.get('warehouse.domain') %}
 {% block content %}
   <p>
     {% trans organization_name=organization_name %}Your new organization named '{{ organization_name }}' has been approved and created.{% endtrans %}
   </p>
   {% trans %}You are the owner of the new organization and can log in to manage organization projects, collaborators, teams, or settings.{% endtrans %}
-  <p>{{ message }}</p>
+  {% if primary_email_unverified %}
+    <p>
+      {% trans domain=domain %}We sent this email to a secondary address because your account has no verified primary email address. Before you can use the links in this email, log in to {{ domain }} and either verify your primary email address or set a verified email address as your primary.{% endtrans %}
+    </p>
+  {% endif %}
+  <p>
+    <a href="{{ request.route_url('manage.organization.settings', organization_name=organization_name, _host=domain) }}">{% trans %}Manage organization{% endtrans %}</a>
+  </p>
+  {% if organization_type == 'Company' %}
+    <p>
+      <strong>{% trans %}Action Required:{% endtrans %}</strong> {% trans %}As this is a Company organization, you must purchase at least one (1) seat. Company organizations without an active subscription are deactivated after 30 days. After deactivation, the organization name may be made available for others to claim through a new organization application.{% endtrans %}
+    </p>
+    <p>
+      <strong><a href="{{ request.route_url('manage.organization.activate_subscription', organization_name=organization_name, _host=domain) }}">{% trans %}Activate your subscription{% endtrans %}</a></strong>
+    </p>
+    <p>
+      {% trans %}Company organizations are for for-profit companies. Community organizations are for community-supported projects and teams. Non-profits, NGOs, schools, and other non-commercial groups belong here too; you do not need to be an informal project to qualify. Publishing open-source packages does not by itself qualify a company for a Community organization.{% endtrans %}
+    </p>
+    <p>
+      {% trans %}Interested in a PyPI service agreement?{% endtrans %} {% trans %}Enhanced options like annual bulk seat purchases, higher project size limits, and prioritized support are available.{% endtrans %} <a href="https://www.surveymonkey.com/r/H53HHSS">{% trans %}Fill out our service agreement interest survey{% endtrans %}</a> {% trans %}and we'll follow up.{% endtrans %}
+    </p>
+  {% endif %}
+  {{ paragraphs(message) }}
+  <p>{% trans %}– The PyPI Team{% endtrans %}</p>
 {% endblock %}

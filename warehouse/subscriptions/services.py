@@ -10,12 +10,14 @@ from sqlalchemy import or_
 from sqlalchemy.exc import NoResultFound
 from zope.interface import implementer
 
+from warehouse.events.tags import EventTag
 from warehouse.organizations.models import (
     OrganizationStripeCustomer,
     OrganizationStripeSubscription,
 )
 from warehouse.subscriptions.interfaces import IBillingService, ISubscriptionService
 from warehouse.subscriptions.models import (
+    ACTIVE_SUBSCRIPTION_STATUSES,
     StripeCustomer,
     StripeSubscription,
     StripeSubscriptionItem,
@@ -58,6 +60,22 @@ class GenericBillingService:
             expand=["customer"],
         )
         return subscription.customer
+
+    def list_subscriptions(self):
+        """
+        Iterate over every Subscription resource from the Billing API
+
+        Need ``status="all"`` to get subs including canceled ones for reconciling.
+        """
+        return self.api.Subscription.list(status="all", limit=100).auto_paging_iter()
+
+    def list_customer_subscriptions(self, customer_id):
+        """
+        Iterate over the Customer's Subscription resources, except canceled ones
+        """
+        return self.api.Subscription.list(
+            customer=customer_id, limit=100
+        ).auto_paging_iter()
 
     def create_customer(self, name, description):
         """
@@ -442,7 +460,7 @@ class StripeSubscriptionService:
 
         self.db.add(subscription)
         self.db.add(organization_subscription)
-        self.db.flush()  # generate subscription.id  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate subscription.id
 
         # Create new subscription item.
         subscription_item = StripeSubscriptionItem(
@@ -463,6 +481,49 @@ class StripeSubscriptionService:
         self.db.query(StripeSubscription).filter(
             StripeSubscription.id == id,
         ).update({StripeSubscription.status: status})
+
+    def sync_subscription_status(self, id, status, *, request):
+        """
+        Set a subscription's status, recording the organization event that
+        matches the transition, and return whether the status changed.
+        """
+        status = StripeSubscriptionStatus(status)
+        subscription = self.get_subscription(id)
+        previous_status = subscription.status
+        if previous_status == status:
+            return False
+
+        # make sure we don't record things twice
+        updated = (
+            self.db.query(StripeSubscription)
+            .filter(
+                StripeSubscription.id == id,
+                StripeSubscription.status == previous_status,
+            )
+            .update({StripeSubscription.status: status}, synchronize_session="fetch")
+        )
+        if not updated:
+            return False
+
+        if status == StripeSubscriptionStatus.Canceled:
+            subscription.organization.record_event(
+                tag=EventTag.Organization.SubscriptionCancel,
+                request=request,
+                additional={"subscription_id": subscription.subscription_id},
+            )
+        else:
+            subscription.organization.record_event(
+                tag=EventTag.Organization.SubscriptionStatusChange,
+                request=request,
+                additional={
+                    "subscription_id": subscription.subscription_id,
+                    "previous_status": previous_status.value,
+                    "status": status.value,
+                },
+            )
+            if status.value in ACTIVE_SUBSCRIPTION_STATUSES:
+                subscription.organization.reactivate_after_payment(request=request)
+        return True
 
     def delete_subscription(self, id):
         """
@@ -545,7 +606,7 @@ class StripeSubscriptionService:
         )
 
         self.db.add(stripe_customer)
-        self.db.flush()  # generate stripe_customer.id  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate stripe_customer.id
 
         return stripe_customer
 
@@ -607,7 +668,7 @@ class StripeSubscriptionService:
         )
 
         self.db.add(subscription_product)
-        self.db.flush()  # generate subscription_product.id  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate subscription_product.id
 
         return subscription_product
 
@@ -645,7 +706,7 @@ class StripeSubscriptionService:
                 product_name="PyPI",
                 description="Organization account for companies",
                 product_id=None,
-                # See Stripe docs for tax codes. https://stripe.com/docs/tax/tax-categories # noqa: E501
+                # See Stripe docs for tax codes. https://stripe.com/docs/tax/tax-categories
                 tax_code="txcd_10103001",  # Software as a service (SaaS) - business use
             )
             subscription_price = self.add_subscription_price(
@@ -715,7 +776,7 @@ class StripeSubscriptionService:
         )
 
         self.db.add(subscription_price)
-        self.db.flush()  # generate subscription_price.id  # ast-grep-ignore: db-flush
+        self.db.flush()  # ast-grep-ignore: db-flush -- generate subscription_price.id
 
         return subscription_price
 

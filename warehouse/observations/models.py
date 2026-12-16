@@ -51,7 +51,9 @@ class Observer(db.Model):
         back_populates="observer", uselist=False
     )
 
-    observations: Mapped[list[Observation]] = relationship()
+    observations: Mapped[list[Observation]] = relationship(
+        order_by=lambda: (Observation.created.desc(), Observation.id)
+    )
     parent: AssociationProxy = association_proxy("_association", "parent")
 
 
@@ -105,6 +107,7 @@ class ObservationKind(enum.Enum):
     IsDependencyConfusion = ("is_dependency_confusion", "Is Dependency Confusion")
     IsMalware = ("is_malware", "Is Malware")
     IsSpam = ("is_spam", "Is Spam")
+    IsTypoSnyperMatch = ("is_typosnyper_match", "Is TypoSnyper Match")
     SomethingElse = ("something_else", "Something Else")
 
     # Accounts
@@ -113,6 +116,7 @@ class ObservationKind(enum.Enum):
         "account_recovery",
         "Account Recovery",
     )
+    AccountExport = ("account_export", "User Account Export")
     EmailUnverified = ("email_unverified", "Email Unverified")
 
     # Organization Applications
@@ -256,7 +260,10 @@ class HasObservations:
         # `type(...)` is statically just `type`; the built class really is an
         # Observation subclass, so assert that to match the ClassVar above.
         cls.Observation = typing.cast(type[_ObservationBase], observation_cls)
-        return relationship(cls.Observation)
+        return relationship(
+            cls.Observation,
+            order_by=(cls.Observation.created.desc(), cls.Observation.id),
+        )
 
     def record_observation(
         self,
