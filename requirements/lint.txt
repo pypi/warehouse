@@ -1075,9 +1075,9 @@ types-first==2.0.5.20260408 \
     --hash=sha256:4c6b545e86877033726a5c27e4e8491b65d38714ce6e400ab4b60e23c01a11bd \
     --hash=sha256:9a9e78fa829a17d2f84310f36597d0eb51b3c5e48a3fa39e8f8521948f159c79
     # via -r requirements/lint.in
-types-gunicorn==27.0.1.20261122 \
-    --hash=sha256:afc938016ad51dc278c05e3d8ddbb5b37599bd98f4831eed1f2f233132b34fde \
-    --hash=sha256:b449862ad37015d74c32075d6ea55d034583868562e45f77cd5cbf1442cc410d
+types-gunicorn==27.0.1.20261206 \
+    --hash=sha256:b08ce6692dc3d13f678934151f637b799757227c58c03a876986bed1f9dfb641 \
+    --hash=sha256:d49a16e6251866789124e349b8eeafbf89f3a01b5c57c6a4570ec5467536a08d
     # via -r requirements/lint.in
 types-itsdangerous==1.1.6 \
     --hash=sha256:21c6966c10e353a5d35d36c82aaa2c5598d3bc32ddc8e0591276da5ad2e3c638 \
@@ -1099,9 +1099,9 @@ types-python-slugify==8.0.2.20240310 \
     --hash=sha256:0efec18b802c69ebd22dcee55c91afaeaa80e1e40ddd66ccabf69fd42ce87b74 \
     --hash=sha256:5157b508c7fed587520c70d77f62aea0fafdc6620893c2ec8972f13a1faf5560
     # via -r requirements/lint.in
-types-pytz==2026.6.0.20261202 \
-    --hash=sha256:49d7444d98ea031e769b7dbe27475c137e60800c8f8536d869fe9c8ee1249db8 \
-    --hash=sha256:618f17f560cb85ddecde6a3e28c36ae9c860a8cc7f6e2b2b1007f659e3cfa8cf
+types-pytz==2026.6.0.20261206 \
+    --hash=sha256:0f431501c84bfdd83814246e0e499c62545b2032b95e58fdbc60c25c8e06eb59 \
+    --hash=sha256:e099103b2a0599e44ac5fcde1810d1505c71942b2edd687f6067fcbabdd78b08
     # via
     #   -r requirements/lint.in
     #   types-babel
@@ -1131,9 +1131,9 @@ types-wtforms==3.3.0.20261201 \
     --hash=sha256:89b7c8f5344ddf69a431c8a5a08c51c85ef2534d35f1e340ada77c44623e0399 \
     --hash=sha256:8ec965bb79526fcff07ea4e46e2ba2792a8e87057451797c39a98e62619ee8f5
     # via -r requirements/lint.in
-types-zxcvbn==4.5.0.20261122 \
-    --hash=sha256:86b2e74354523d83bdb7d9bdf254bc2aeec9eaf4ae3d973ef5d722305ea01a1d \
-    --hash=sha256:c7a267afca68f5f4aa986e94f135061550b61ae1d0db2e90567cc3051ea414b0
+types-zxcvbn==4.5.0.20261204 \
+    --hash=sha256:5e7d699da5daff21a7e04ba929fa4b40e33d2776476889b3bf1620d15a8812d0 \
+    --hash=sha256:e6d4b734f029a2a26d78b4a2a939d2baf52baa8cd6da33896731cfec6aa981ac
     # via -r requirements/lint.in
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
