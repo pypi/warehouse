@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import functools
 import typing
 
@@ -22,9 +22,10 @@ from warehouse.email.interfaces import IEmailSender
 from warehouse.email.services import EmailMessage
 from warehouse.email.ses.tasks import cleanup as ses_cleanup
 from warehouse.events.tags import EventTag
-from warehouse.metrics.interfaces import IMetricsService
 
 if typing.TYPE_CHECKING:
+    from uuid import UUID
+
     from pyramid.request import Request
 
     from warehouse.accounts.models import User
@@ -54,10 +55,8 @@ def _redact_ip(request, email):
         return user_email.user_id != request._unauthenticated_userid
     if request.user:
         return user_email.user_id != request.user.id
-    if request.remote_addr == "127.0.0.1":
-        # This is the IP used when synthesizing a request in a task
-        return True
-    return False
+
+    return request.remote_addr == "127.0.0.1"
 
 
 @tasks.task(bind=True, ignore_result=True, acks_late=True)
@@ -74,7 +73,7 @@ def send_email(task, request, recipient, msg, success_event):
             user.record_event(**success_event)
     except (BadHeaders, EncodingError, InvalidMessage) as exc:
         raise exc
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # Send any other exception to Sentry, but don't re-raise it
         sentry_sdk.capture_exception(exc)
         task.retry(exc=exc)
@@ -89,7 +88,11 @@ def _send_email_to_user(
     allow_unverified=False,
     repeat_window=None,
     override_from=None,
-):
+) -> str | None:
+    """
+    Schedule the email for delivery, returning the reason it was skipped (if
+    it was) or None (if it was scheduled).
+    """
     # If we were not given a specific email object, then we'll default to using
     # the User's primary email address.
     if email is None:
@@ -99,15 +102,17 @@ def _send_email_to_user(
     # have to skip sending email to them. If we have an email for them, then we will
     # check to see if it is verified, if it is not then we will also skip sending email
     # to them **UNLESS** we've been told to allow unverified emails.
-    if email is None or not (email.verified or allow_unverified):
-        return
+    if email is None:
+        return "no-email-address"
+    if not (email.verified or allow_unverified):
+        return "unverified-email"
 
     # If we've already sent this email within the repeat_window, don't send it.
     if repeat_window is not None:
         sender = request.find_service(IEmailSender)
         last_sent = sender.last_sent(to=email.email, subject=msg.subject)
-        if last_sent and (datetime.datetime.now() - last_sent) <= repeat_window:
-            return
+        if last_sent and (dt.datetime.now() - last_sent) <= repeat_window:
+            return "repeat-window"
 
     request.task(send_email).delay(
         _compute_recipient(user, email.email),
@@ -133,12 +138,14 @@ def _send_email_to_user(
         },
     )
 
+    return None
+
 
 def _email(
     name: str,
     *,
     allow_unverified: bool = False,
-    repeat_window: int | None = None,
+    repeat_window: dt.timedelta | None = None,
     override_from: str | None = None,
 ) -> typing.Callable:
     """
@@ -154,7 +161,10 @@ def _email(
     Functions that are decorated by this need to accept two positional arguments, the
     first argument is the Pyramid request object, and the second argument is either
     a single User, or a list of Users. These users represent the recipients of this
-    email. Additional keyword arguments are supported, but are not otherwise restricted.
+    email.
+    Additional keyword arguments are passed through to the decorated function,
+    except ``repeat_window``, which the wrapper consumes as a per-call override
+    of the decorator's value (``None`` disables throttling).
 
     Functions decorated by this must return a mapping of context variables that will
     ultimately be returned, but which will also be used to render the templates for
@@ -174,7 +184,7 @@ def _email(
 
     def inner(fn):
         @functools.wraps(fn)
-        def wrapper(request, user_or_users, **kwargs):
+        def wrapper(request, user_or_users, *, repeat_window=repeat_window, **kwargs):
             if isinstance(user_or_users, (list, set)):
                 recipients = user_or_users
             else:
@@ -183,13 +193,23 @@ def _email(
             context = fn(request, user_or_users, **kwargs)
             msg = EmailMessage.from_template(name, context, request=request)
 
+            tags = [
+                f"template_name:{name}",
+                f"allow_unverified:{allow_unverified}",
+                (
+                    f"repeat_window:{repeat_window.total_seconds()}"
+                    if repeat_window
+                    else "repeat_window:none"
+                ),
+            ]
+
             for recipient in recipients:
                 if isinstance(recipient, tuple):
                     user, email = recipient
                 else:
                     user, email = recipient, None
 
-                _send_email_to_user(
+                skip_reason = _send_email_to_user(
                     request,
                     user,
                     msg,
@@ -198,19 +218,13 @@ def _email(
                     repeat_window=repeat_window,
                     override_from=override_from,
                 )
-                metrics = request.find_service(IMetricsService, context=None)
-                metrics.increment(
-                    "warehouse.emails.scheduled",
-                    tags=[
-                        f"template_name:{name}",
-                        f"allow_unverified:{allow_unverified}",
-                        (
-                            f"repeat_window:{repeat_window.total_seconds()}"
-                            if repeat_window
-                            else "repeat_window:none"
-                        ),
-                    ],
-                )
+                if skip_reason is None:
+                    request.metrics.increment("warehouse.emails.scheduled", tags=tags)
+                else:
+                    request.metrics.increment(
+                        "warehouse.emails.skipped",
+                        tags=[*tags, f"reason:{skip_reason}"],
+                    )
 
             return context
 
@@ -228,10 +242,10 @@ def send_password_reset_email(request, user_and_email):
             "action": "password-reset",
             "user.id": str(user.id),
             "user.last_login": str(
-                user.last_login or datetime.datetime.min.replace(tzinfo=pytz.UTC)
+                user.last_login or dt.datetime.min.replace(tzinfo=pytz.UTC)
             ),
             "user.password_date": str(
-                user.password_date or datetime.datetime.min.replace(tzinfo=pytz.UTC)
+                user.password_date or dt.datetime.min.replace(tzinfo=pytz.UTC)
             ),
         }
     )
@@ -256,7 +270,7 @@ def send_password_reset_unverified_email(_request, _user_and_email):
 
 @_email("verify-email", allow_unverified=True)
 def send_email_verification_email(request, user_and_email):
-    user, email = user_and_email
+    _user, email = user_and_email
     token_service = request.find_service(ITokenService, name="email")
     token = token_service.dumps({"action": "email-verify", "email.id": email.id})
 
@@ -298,8 +312,16 @@ def send_password_reset_by_admin_email(request, user):
 
 
 @_email("token-compromised-leak", allow_unverified=True)
-def send_token_compromised_email_leak(request, user, *, public_url, origin):
-    return {"username": user.username, "public_url": public_url, "origin": origin}
+def send_token_compromised_email_leak(
+    request, user, *, public_url=None, origin=None, admin_initiated=False, reason=None
+):
+    return {
+        "username": user.username,
+        "public_url": public_url,
+        "origin": origin,
+        "admin_initiated": admin_initiated,
+        "reason": reason,
+    }
 
 
 @_email(
@@ -310,7 +332,7 @@ def send_token_compromised_email_leak(request, user, *, public_url, origin):
 def send_account_recovery_initiated_email(
     request, user_and_email, *, project_name, support_issue_link, token
 ):
-    user, email = user_and_email
+    user, _email = user_and_email
     return {
         "user": user,
         "support_issue_link": support_issue_link,
@@ -341,11 +363,19 @@ def send_new_organization_requested_email(request, user, *, organization_name):
 
 @_email("new-organization-approved")
 def send_new_organization_approved_email(
-    request, user, *, organization_name, message=""
+    request: Request,
+    user_and_email: tuple[User, Email | None],
+    *,
+    organization_name: str,
+    organization_type: str,
+    message: str = "",
 ):
+    _, email = user_and_email
     return {
         "message": message,
         "organization_name": organization_name,
+        "organization_type": organization_type,
+        "primary_email_unverified": email is not None and not email.primary,
     }
 
 
@@ -361,32 +391,41 @@ def send_new_organization_declined_email(
 
 @_email("new-organization-moreinformationneeded")
 def send_new_organization_moreinformationneeded_email(
-    request, user, *, organization_name, organization_application_id, message=""
+    request: Request,
+    user_and_email: tuple[User, Email | None],
+    *,
+    organization_name: str,
+    organization_application_id: UUID,
+    message: str = "",
 ):
+    _, email = user_and_email
     return {
         "message": message,
         "organization_name": organization_name,
         "organization_application_id": organization_application_id,
+        "primary_email_unverified": email is not None and not email.primary,
     }
 
 
 @_email("organization-project-added")
 def send_organization_project_added_email(
-    request, user, *, organization_name, project_name
+    request, user, *, organization_name, project_name, submitter_username
 ):
     return {
         "organization_name": organization_name,
         "project_name": project_name,
+        "submitter": submitter_username,
     }
 
 
 @_email("organization-project-removed")
 def send_organization_project_removed_email(
-    request, user, *, organization_name, project_name
+    request, user, *, organization_name, project_name, submitter_username
 ):
     return {
         "organization_name": organization_name,
         "project_name": project_name,
+        "submitter": submitter_username,
     }
 
 
@@ -632,6 +671,34 @@ def send_organization_renamed_email(
 def send_organization_deleted_email(request, user, *, organization_name):
     return {
         "organization_name": organization_name,
+    }
+
+
+@_email("organization-subscription-required")
+def send_organization_subscription_required_email(
+    request: Request,
+    user_and_email: tuple[User, Email],
+    *,
+    organizations: list[dict[str, str | dt.date | int]],
+) -> dict[str, str | list[dict[str, str | dt.date | int]]]:
+    user, _ = user_and_email
+    return {
+        "username": user.username,
+        "organizations": organizations,
+    }
+
+
+@_email("organization-deactivated")
+def send_organization_deactivated_email(
+    request: Request,
+    user_and_email: tuple[User, Email],
+    *,
+    organizations: list[dict[str, str | dt.date]],
+) -> dict[str, str | list[dict[str, str | dt.date]]]:
+    user, _ = user_and_email
+    return {
+        "username": user.username,
+        "organizations": organizations,
     }
 
 
@@ -941,7 +1008,14 @@ def send_unyanked_project_release_email(
 
 @_email("removed-project-release")
 def send_removed_project_release_email(
-    request, user, *, release, submitter_name, submitter_role, recipient_role
+    request,
+    user,
+    *,
+    release,
+    submitter_name,
+    submitter_role,
+    recipient_role,
+    reason=None,
 ):
     recipient_role_descr = "an owner"
     if recipient_role == "Maintainer":
@@ -954,12 +1028,21 @@ def send_removed_project_release_email(
         "submitter_name": submitter_name,
         "submitter_role": submitter_role.lower(),
         "recipient_role_descr": recipient_role_descr,
+        "reason": reason,
     }
 
 
 @_email("removed-project-release-file")
 def send_removed_project_release_file_email(
-    request, user, *, file, release, submitter_name, submitter_role, recipient_role
+    request,
+    user,
+    *,
+    file,
+    release,
+    submitter_name,
+    submitter_role,
+    recipient_role,
+    reason=None,
 ):
     recipient_role_descr = "an owner"
     if recipient_role == "Maintainer":
@@ -972,6 +1055,7 @@ def send_removed_project_release_file_email(
         "submitter_name": submitter_name,
         "submitter_role": submitter_role.lower(),
         "recipient_role_descr": recipient_role_descr,
+        "reason": reason,
     }
 
 
@@ -990,7 +1074,14 @@ def send_recovery_code_reminder_email(request, user):
     return {"username": user.username}
 
 
-@_email("unrecognized-login", allow_unverified=True)
+UNRECOGNIZED_LOGIN_REPEAT_WINDOW = dt.timedelta(minutes=15)
+
+
+@_email(
+    "unrecognized-login",
+    allow_unverified=True,
+    repeat_window=UNRECOGNIZED_LOGIN_REPEAT_WINDOW,
+)
 def send_unrecognized_login_email(request, user, *, ip_address, user_agent, token):
     return {
         "username": user.username,
@@ -1024,6 +1115,34 @@ def send_trusted_publisher_removed_email(request, user, project_name, publisher)
 def send_pending_trusted_publisher_invalidated_email(request, user, project_name):
     return {
         "project_name": project_name,
+    }
+
+
+@_email("pending-trusted-publisher-expired")
+def send_pending_trusted_publisher_expired_email(request, user, project_name, days):
+    return {
+        "project_name": project_name,
+        "days": days,
+    }
+
+
+@_email("pending-trusted-publisher-expiration-reminder")
+def send_pending_trusted_publisher_expiration_reminder_email(
+    request, user, project_name, days_remaining
+):
+    return {
+        "project_name": project_name,
+        "days_remaining": days_remaining,
+    }
+
+
+@_email("pending-trusted-publisher-reified")
+def send_pending_trusted_publisher_reified_email(
+    request, user, project_name, publisher_specifier
+):
+    return {
+        "project_name": project_name,
+        "publisher_specifier": publisher_specifier,
     }
 
 

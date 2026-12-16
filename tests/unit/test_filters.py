@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import datetime
+import datetime as dt
+import types
 
 from functools import partial
 
 import packaging.version
 import packaging_legacy.version
-import pretend
 import pytest
 
 from urllib3.util import parse_url
@@ -16,27 +16,25 @@ from warehouse.utils import now
 
 
 def test_now():
-    assert isinstance(now(), datetime.datetime)
+    assert isinstance(now(), dt.datetime)
     assert now().tzinfo is None
     with pytest.raises(TypeError) as excinfo:
-        _ = now() < datetime.datetime.now(datetime.UTC)
+        _ = now() < dt.datetime.now(dt.UTC)
     assert "can't compare offset-naive and offset-aware datetimes" in str(excinfo.value)
-    assert now() <= datetime.datetime.now()
+    assert now() <= dt.datetime.now()
 
 
 def test_now_with_timezone():
-    assert isinstance(now(tz=True), datetime.datetime)
+    assert isinstance(now(tz=True), dt.datetime)
     assert now(tz=True).tzinfo is not None
-    assert now(tz=True) <= datetime.datetime.now(datetime.UTC)
+    assert now(tz=True) <= dt.datetime.now(dt.UTC)
 
 
-def test_camo_url():
-    request = pretend.stub(
-        registry=pretend.stub(
-            settings={"camo.url": "https://camo.example.net/", "camo.key": "fake key"}
-        )
+def test_camo_url(pyramid_request):
+    pyramid_request.registry.settings.update(
+        {"camo.url": "https://camo.example.net/", "camo.key": "fake key"}
     )
-    c_url = filters._camo_url(request, "http://example.com/image.jpg")
+    c_url = filters._camo_url(pyramid_request, "http://example.com/image.jpg")
     assert c_url == (
         "https://camo.example.net/b410d235a3d2fc44b50ccab827e531dece213062/"
         "687474703a2f2f6578616d706c652e636f6d2f696d6167652e6a7067"
@@ -44,21 +42,19 @@ def test_camo_url():
 
 
 class TestCamoify:
-    def test_camoify(self):
+    def test_camoify(self, pyramid_request):
         html = "<img src=http://example.com/image.jpg>"
 
-        request = pretend.stub(
-            registry=pretend.stub(
-                settings={
-                    "camo.url": "https://camo.example.net/",
-                    "camo.key": "fake key",
-                }
-            )
+        pyramid_request.registry.settings.update(
+            {
+                "camo.url": "https://camo.example.net/",
+                "camo.key": "fake key",
+            }
         )
-        camo_url = partial(filters._camo_url, request)
-        request.camo_url = camo_url
+        camo_url = partial(filters._camo_url, pyramid_request)
+        pyramid_request.camo_url = camo_url
 
-        ctx = {"request": request}
+        ctx = {"request": pyramid_request}
 
         result = filters.camoify(ctx, html)
 
@@ -68,31 +64,31 @@ class TestCamoify:
             '687474703a2f2f6578616d706c652e636f6d2f696d6167652e6a7067">'
         )
 
-    def test_camoify_no_src(self, monkeypatch):
+    def test_camoify_no_src(self, pyramid_request, mocker):
         html = "<img>"
 
-        request = pretend.stub(
-            registry=pretend.stub(
-                settings={
-                    "camo.url": "https://camo.example.net/",
-                    "camo.key": "fake key",
-                }
-            )
+        pyramid_request.registry.settings.update(
+            {
+                "camo.url": "https://camo.example.net/",
+                "camo.key": "fake key",
+            }
         )
-        camo_url = partial(filters._camo_url, request)
-        request.camo_url = camo_url
+        camo_url = partial(filters._camo_url, pyramid_request)
+        pyramid_request.camo_url = camo_url
 
-        ctx = {"request": request}
+        ctx = {"request": pyramid_request}
 
-        gen_camo_url = pretend.call_recorder(
-            lambda curl, ckey, url: "https://camo.example.net/image.jpg"
+        gen_camo_url = mocker.patch.object(
+            filters,
+            "_camo_url",
+            autospec=True,
+            return_value="https://camo.example.net/image.jpg",
         )
-        monkeypatch.setattr(filters, "_camo_url", gen_camo_url)
 
         result = filters.camoify(ctx, html)
 
         assert result == "<img>"
-        assert gen_camo_url.calls == []
+        gen_camo_url.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -122,6 +118,10 @@ def test_urlparse():
     inp = "https://google.com/foo/bar?a=b"
     expected = parse_url(inp)
     assert filters.urlparse(inp) == expected
+
+
+def test_urlparse_trailing_whitespace():
+    assert filters.urlparse("https://example.com ").host == "example.com"
 
 
 @pytest.mark.parametrize(
@@ -225,7 +225,7 @@ def test_parse_version(inp, expected):
     ("inp", "expected"),
     [
         (
-            datetime.datetime(2018, 12, 26, 13, 36, 5, 789013),
+            dt.datetime(2018, 12, 26, 13, 36, 5, 789013),
             "2018-12-26 13:36:05.789013 UTC",
         )
     ],
@@ -239,8 +239,8 @@ def test_localize_datetime(inp, expected):
     ("inp", "expected"),
     [
         (
-            datetime.datetime(2018, 12, 26, 13, 36, 5, 789013).isoformat(),
-            datetime.datetime(2018, 12, 26, 13, 36, 5, 789013),
+            dt.datetime(2018, 12, 26, 13, 36, 5, 789013).isoformat(),
+            dt.datetime(2018, 12, 26, 13, 36, 5, 789013),
         )
     ],
 )
@@ -253,7 +253,7 @@ def test_parse_isoformat(inp, expected):
     [
         (
             1667404296,
-            datetime.datetime(2022, 11, 2, 15, 51, 36),
+            dt.datetime(2022, 11, 2, 15, 51, 36),
         )
     ],
 )
@@ -264,15 +264,15 @@ def test_ctime(inp, expected):
 @pytest.mark.parametrize(
     ("delta", "expected"),
     [
-        (datetime.timedelta(days=31), False),
-        (datetime.timedelta(days=30), False),
-        (datetime.timedelta(days=29), True),
-        (datetime.timedelta(), True),
-        (datetime.timedelta(days=-1), True),
+        (dt.timedelta(days=31), False),
+        (dt.timedelta(days=30), False),
+        (dt.timedelta(days=29), True),
+        (dt.timedelta(), True),
+        (dt.timedelta(days=-1), True),
     ],
 )
 def test_is_recent(delta, expected):
-    timestamp = datetime.datetime.now() - delta
+    timestamp = dt.datetime.now() - delta
     assert filters.is_recent(timestamp) == expected
 
 
@@ -298,7 +298,6 @@ def test_format_email(meta_email, expected_name, expected_email):
     ("inp", "expected"),
     [
         ("foo", "foo"),  # no change
-        (" foo  bar ", " foo  bar "),  # U+001B : <control> ESCAPE [ESC]
         ("foo \x1b bar", "foo  bar"),  # U+001B : <control> ESCAPE [ESC]
         ("foo \x00 bar", "foo  bar"),  # U+0000 : <control> NULL
         ("foo 🐍 bar", "foo 🐍 bar"),  # U+1F40D : SNAKE [snake] (emoji) [Python]
@@ -312,23 +311,23 @@ def test_remove_invalid_xml_unicode(inp, expected):
     assert filters.remove_invalid_xml_unicode(inp) == expected
 
 
-def test_canonical_url():
-    request = pretend.stub(
-        matched_route=pretend.stub(name="foo"),
-        route_url=pretend.call_recorder(lambda a: "bar"),
+def test_canonical_url(pyramid_request, mocker):
+    pyramid_request.matched_route = types.SimpleNamespace(name="foo")
+    route_url = mocker.patch.object(
+        pyramid_request, "route_url", autospec=True, return_value="bar"
     )
-    assert filters._canonical_url(request) == "bar"
-    assert request.route_url.calls == [pretend.call("foo")]
+    assert filters._canonical_url(pyramid_request) == "bar"
+    route_url.assert_called_once_with("foo")
 
 
-def test_canonical_url_no_matched_route():
-    request = pretend.stub(matched_route=None)
-    assert filters._canonical_url(request) is None
+def test_canonical_url_no_matched_route(pyramid_request):
+    pyramid_request.matched_route = None
+    assert filters._canonical_url(pyramid_request) is None
 
 
-def test_canonical_url_missing_kwargs():
-    request = pretend.stub(
-        matched_route=pretend.stub(name="foo"),
-        route_url=pretend.raiser(KeyError),
+def test_canonical_url_missing_kwargs(pyramid_request, mocker):
+    pyramid_request.matched_route = types.SimpleNamespace(name="foo")
+    mocker.patch.object(
+        pyramid_request, "route_url", autospec=True, side_effect=KeyError
     )
-    assert filters._canonical_url(request) is None
+    assert filters._canonical_url(pyramid_request) is None

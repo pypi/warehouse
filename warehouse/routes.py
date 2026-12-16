@@ -7,9 +7,10 @@ def includeme(config):
     # Forklift is properly split out into it's own project.
     warehouse = config.get_settings().get("warehouse.domain")
     files_url = config.get_settings()["files.url"]
+    userdocs = config.get_settings()["userdocs.domain"]
 
-    # Simple Route for health checks.
-    config.add_route("health", "/_health/")
+    # Suffixes let ingress route probes to independently served process types.
+    config.add_route("health", "/_health/*subpath")
 
     # Internal route to make it easier to force a particular status for
     # debugging HTTPException templates.
@@ -37,19 +38,22 @@ def includeme(config):
         view_kw={"has_translations": True},
     )
     config.add_template_view(
-        "help",
-        "/help/",
-        "pages/help.html",
-        route_kw={"domain": warehouse},
-        view_kw={"has_translations": True},
-    )
-    config.add_template_view(
         "security",
         "/security/",
         "pages/security.html",
         route_kw={"domain": warehouse},
         view_kw={"has_translations": True},
     )
+    config.add_template_view(
+        "organizations",
+        "/organizations/",
+        "pages/organizations.html",
+        route_kw={"domain": warehouse},
+        view_kw={"has_translations": True},
+    )
+    # The help page moved to the user docs. Browsers carry the #anchor over,
+    # and the docs map old help anchors to their new pages.
+    config.add_redirect("/help/", f"{userdocs}/", domain=warehouse)
     # Redirect the old "sponsor PyPI" page to the sponsors page
     config.add_redirect("/sponsor/", "/sponsors/", domain=warehouse)
     config.add_template_view(
@@ -137,6 +141,13 @@ def includeme(config):
         "/_includes/authed/administer-user-include/{user_name}",
         factory="warehouse.accounts.models:UserFactory",
         traverse="/{user_name}",
+        domain=warehouse,
+    )
+    config.add_route(
+        "includes.administer-organization-include",
+        "/_includes/authed/administer-organization-include/{organization}",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization}",
         domain=warehouse,
     )
 
@@ -290,6 +301,16 @@ def includeme(config):
     config.add_route(
         "manage.account.associations.github.callback",
         "/manage/account/associations/github/callback",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.account.associations.gitlab.connect",
+        "/manage/account/associations/gitlab/connect",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.account.associations.gitlab.callback",
+        "/manage/account/associations/gitlab/callback",
         domain=warehouse,
     )
     config.add_route(
@@ -601,7 +622,7 @@ def includeme(config):
         domain=warehouse,
     )
     config.add_route(
-        "integrations.github.disclose-token",  # For backwards compatiblity
+        "integrations.github.disclose-token",  # For backwards compatibility
         "/_/github/disclose-token",
         domain=warehouse,
     )
@@ -625,6 +646,7 @@ def includeme(config):
     config.add_route(
         "api.echo",
         "/danger-api/echo",
+        auth_methods={"macaroon"},
         domain=warehouse,
     )
     config.add_route(
@@ -632,6 +654,7 @@ def includeme(config):
         "/danger-api/projects/{name}/observations",
         factory="warehouse.packaging.models:ProjectFactory",
         traverse="/{name}",
+        auth_methods={"macaroon"},
         domain=warehouse,
     )
 

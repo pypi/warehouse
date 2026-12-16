@@ -1,23 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import pretend
+import logging
+
 import pytest
 import sentry_sdk
-
-from sentry_sdk.integrations.wsgi import SentryWsgiMiddleware
 
 from warehouse import sentry
 
 
-def test_sentry_request_method():
-    sentry_sdk = pretend.stub()
-    request = pretend.stub(registry={"sentry": sentry_sdk}, sentry=sentry)
+def test_sentry_request_method(pyramid_request, mocker):
+    sentry_obj = mocker.sentinel.sentry_sdk
+    pyramid_request.registry["sentry"] = sentry_obj
 
-    assert sentry._sentry(request) is sentry_sdk
+    assert sentry._sentry(pyramid_request) is sentry_obj
 
 
 class TestSentryBeforeSend:
-
     @pytest.mark.parametrize(
         ("event", "hint"),
         [
@@ -51,29 +49,39 @@ class TestSentryBeforeSend:
     def test_report_event(self, event, hint):
         assert sentry.before_send(event, hint) is event
 
+    def test_scrubs_sensitive_values(self):
+        event = {
+            "request": {"data": {"password": "hunter2", "username": "user"}},
+            "breadcrumbs": {"values": [{"data": {"remote_addr": "192.0.2.1"}}]},
+            "exception": {
+                "values": [{"stacktrace": {"frames": [{"vars": {"totp": "123456"}}]}}]
+            },
+        }
 
-def test_includeme(monkeypatch):
-    class Registry(dict):
-        def __init__(self):
-            self.settings = {}
+        sentry.before_send(event, {})
 
-    init_obj = pretend.call_recorder(lambda *a, **kw: "1")
-    pyramid_obj = pretend.call_recorder(lambda *a, **kw: "2")
-    celery_obj = pretend.call_recorder(lambda *a, **kw: "3")
-    sql_obj = pretend.call_recorder(lambda *a, **kw: "4")
-    log_obj = pretend.call_recorder(lambda *a, **kw: "5")
-    monkeypatch.setattr(sentry_sdk, "init", init_obj)
-    monkeypatch.setattr("warehouse.sentry.PyramidIntegration", pyramid_obj)
-    monkeypatch.setattr("warehouse.sentry.CeleryIntegration", celery_obj)
-    monkeypatch.setattr("warehouse.sentry.SqlalchemyIntegration", sql_obj)
-    monkeypatch.setattr("warehouse.sentry.LoggingIntegration", log_obj)
+        assert event["request"]["data"] == {
+            "password": "[Filtered]",
+            "username": "user",
+        }
+        assert event["breadcrumbs"]["values"][0]["data"] == {
+            "remote_addr": "[Filtered]"
+        }
+        frame = event["exception"]["values"][0]["stacktrace"]["frames"][0]
+        assert frame["vars"] == {"totp": "[Filtered]"}
 
-    config = pretend.stub(
-        registry=Registry(),
-        add_request_method=pretend.call_recorder(lambda *a, **kw: None),
-        add_wsgi_middleware=pretend.call_recorder(lambda *a, **kw: None),
+
+def test_includeme(pyramid_config, mocker):
+    init_obj = mocker.patch.object(sentry_sdk, "init", return_value="1")
+    pyramid_obj = mocker.patch("warehouse.sentry.PyramidIntegration", return_value="2")
+    celery_obj = mocker.patch("warehouse.sentry.CeleryIntegration", return_value="3")
+    sql_obj = mocker.patch("warehouse.sentry.SqlalchemyIntegration", return_value="4")
+    log_obj = mocker.patch("warehouse.sentry.LoggingIntegration", return_value="5")
+    add_request_method = mocker.patch.object(
+        pyramid_config, "add_request_method", autospec=True
     )
-    config.registry.settings.update(
+
+    pyramid_config.registry.settings.update(
         {
             "warehouse.commit": "rand3rfgkn3424",
             "sentry.dsn": "test_dsn",
@@ -81,24 +89,34 @@ def test_includeme(monkeypatch):
         }
     )
 
-    sentry.includeme(config)
+    sentry.includeme(pyramid_config)
 
-    assert init_obj.calls == [
-        pretend.call(
-            dsn="test_dsn",
-            release="rand3rfgkn3424",
-            transport="proxy_transport",
-            before_send=sentry.before_send,
-            attach_stacktrace=True,
-            integrations=["2", "3", "4", "5"],
-        )
-    ]
-    assert pyramid_obj.calls == [pretend.call()]
-    assert celery_obj.calls == [pretend.call()]
-    assert sql_obj.calls == [pretend.call()]
-    assert log_obj.calls == [pretend.call()]
-    assert config.registry["sentry"] is sentry_sdk
-    assert config.add_request_method.calls == [
-        pretend.call(sentry._sentry, name="sentry", reify=True)
-    ]
-    assert config.add_wsgi_middleware.calls == [pretend.call(SentryWsgiMiddleware)]
+    init_obj.assert_called_once_with(
+        dsn="test_dsn",
+        release="rand3rfgkn3424",
+        transport="proxy_transport",
+        before_send=sentry.before_send,
+        attach_stacktrace=True,
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": True,
+            "http_headers": {
+                "request": {
+                    "mode": "denylist",
+                    "terms": ["x-real-ip", "x-forwarded-for"],
+                },
+            },
+        },
+        integrations=["2", "3", "4", "5"],
+    )
+    pyramid_obj.assert_called_once_with()
+    celery_obj.assert_called_once_with()
+    sql_obj.assert_called_once_with()
+    log_obj.assert_called_once_with(level=None, event_level=logging.ERROR)
+    assert pyramid_config.registry["sentry"] is sentry_sdk
+    add_request_method.assert_called_once_with(
+        sentry._sentry, name="sentry", reify=True
+    )

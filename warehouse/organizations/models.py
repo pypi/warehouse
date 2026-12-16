@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import enum
 import typing
 
@@ -34,8 +34,11 @@ from sqlalchemy.orm import (
 from warehouse import db
 from warehouse.accounts.models import TermsOfServiceEngagement, User
 from warehouse.authnz import Permissions
+from warehouse.constants import RateLimitPeriod
 from warehouse.events.models import HasEvents
-from warehouse.observations.models import HasObservations, ObservationKind
+from warehouse.events.tags import EventTag
+from warehouse.observations.models import HasObservations, Observation, ObservationKind
+from warehouse.organizations.constants import REACTIVATE_BY_PAYING_WITHIN
 from warehouse.utils.attrs import make_repr
 from warehouse.utils.db import orm_session_from_obj
 from warehouse.utils.db.types import TZDateTime, bool_false, datetime_now
@@ -48,7 +51,7 @@ if typing.TYPE_CHECKING:
     from warehouse.subscriptions.models import StripeCustomer, StripeSubscription
 
 
-class OrganizationRoleType(str, enum.Enum):
+class OrganizationRoleType(enum.StrEnum):
     Owner = "Owner"
     BillingManager = "Billing Manager"
     Manager = "Manager"
@@ -155,7 +158,7 @@ class OrganizationTermsOfServiceEngagement(db.Model):
         ForeignKey("organizations.id", onupdate="CASCADE", ondelete="CASCADE"),
     )
     revision: Mapped[str]
-    created: Mapped[datetime.datetime] = mapped_column(TZDateTime)
+    created: Mapped[dt.datetime] = mapped_column(TZDateTime)
     engagement: Mapped[TermsOfServiceEngagement]
 
     organization: Mapped[Organization] = relationship(
@@ -236,9 +239,14 @@ class OrganizationOIDCIssuer(db.Model):
     created_by: Mapped[User] = relationship(lazy=False)
 
 
-class OrganizationType(str, enum.Enum):
+class OrganizationType(enum.StrEnum):
     Community = "Community"
     Company = "Company"
+
+
+class OrganizationDeactivationReason(enum.StrEnum):
+    NoPaidSeat = "no_paid_seat"
+    OwnerRemoved = "owner_removed"
 
 
 class OrganizationFactory:
@@ -276,6 +284,9 @@ class OrganizationFactory:
                 self.request.matched_route.generate(
                     {
                         **self.request.matchdict,
+                        # Organization routes call this placeholder either
+                        # "organization" or "organization_name".
+                        "organization": organization.normalized_name,
                         "organization_name": organization.normalized_name,
                     }
                 )
@@ -288,12 +299,21 @@ class OrganizationApplicationFactory:
     def __init__(self, request):
         self.request = request
 
-    def __getitem__(self, organization_application_id):
+    def __getitem__(self, organization_application_id: str) -> OrganizationApplication:
+        # A segment that isn't a UUID fails in Postgres instead of finding no row.
+        try:
+            application_id = UUID(organization_application_id)
+        except ValueError:
+            raise KeyError from None
         # Try returning organization application with matching id.
         try:
             return (
                 self.request.db.query(OrganizationApplication)
-                .filter(OrganizationApplication.id == organization_application_id)
+                .filter(OrganizationApplication.id == application_id)
+                .filter(
+                    OrganizationApplication.status
+                    != OrganizationApplicationStatus.Withdrawn
+                )
                 .one()
             )
         except NoResultFound:
@@ -302,15 +322,15 @@ class OrganizationApplicationFactory:
 
 class OrganizationMixin:
     @declared_attr
-    def __table_args__(cls):  # noqa: N805
+    def __table_args__(cls):
         return (
             CheckConstraint(
                 "name ~* '^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$'::text",
-                name="%s_valid_name" % cls.__tablename__,
+                name=f"{cls.__tablename__}_valid_name",
             ),
             CheckConstraint(
                 "link_url ~* '^https?://.*'::text",
-                name="%s_valid_link_url" % cls.__tablename__,
+                name=f"{cls.__tablename__}_valid_link_url",
             ),
         )
 
@@ -333,6 +353,17 @@ class OrganizationMixin:
 class Organization(OrganizationMixin, HasEvents, db.Model):
     __tablename__ = "organizations"
 
+    @declared_attr
+    def __table_args__(cls):
+        return (
+            *super().__table_args__,
+            CheckConstraint(
+                "(project_create_ratelimit_count IS NULL) = "
+                "(project_create_ratelimit_period IS NULL)",
+                name="organizations_project_create_ratelimit_complete",
+            ),
+        )
+
     __repr__ = make_repr("name")
 
     normalized_name: Mapped[str] = mapped_column(
@@ -342,6 +373,17 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     )
     is_active: Mapped[bool_false] = mapped_column(
         comment="When True, the organization is active and all features are available.",
+    )
+    deactivated: Mapped[dt.datetime | None] = mapped_column(
+        TZDateTime,
+        comment="Datetime the organization was deactivated. NULL while active.",
+    )
+    deactivated_reason: Mapped[OrganizationDeactivationReason | None] = mapped_column(
+        Enum(
+            OrganizationDeactivationReason,
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        comment="Why the organization was deactivated, if known.",
     )
     created: Mapped[datetime_now] = mapped_column(
         index=True,
@@ -353,6 +395,18 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     total_size_limit: Mapped[int | None] = mapped_column(
         BigInteger,
         comment="Maximum total size limit in bytes for projects in this organization",
+    )
+    project_create_ratelimit_count: Mapped[int | None] = mapped_column(
+        comment=(
+            "Project creation rate limit count, e.g. the 20 in '20 per hour'. "
+            "NULL means no override: the configured default applies."
+        ),
+    )
+    project_create_ratelimit_period: Mapped[RateLimitPeriod | None] = mapped_column(
+        comment=(
+            "Period the count is measured over. Must be NULL exactly when "
+            "project_create_ratelimit_count is NULL."
+        ),
     )
     application: Mapped[OrganizationApplication] = relationship(
         back_populates="organization"
@@ -369,7 +423,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     )
     teams: Mapped[list[Team]] = relationship(
         back_populates="organization",
-        order_by=lambda: Team.name.asc(),
+        order_by=lambda: Team.name.asc(),  # noqa: PLW0108
     )
     projects: Mapped[list[Project]] = relationship(
         secondary=OrganizationProject.__table__,
@@ -393,9 +447,17 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
             viewonly=True,
         )
     )
-    manual_activation: Mapped[OrganizationManualActivation] = relationship(
+    manual_activation: Mapped[OrganizationManualActivation | None] = relationship(
         back_populates="organization",
         uselist=False,
+    )
+    deactivation_schedule: Mapped[OrganizationDeactivationSchedule | None] = (
+        relationship(
+            back_populates="organization",
+            uselist=False,
+            cascade="all, delete-orphan",
+            passive_deletes=True,
+        )
     )
     oidc_issuers: Mapped[list[OrganizationOIDCIssuer]] = relationship(
         back_populates="organization",
@@ -403,6 +465,19 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     pending_oidc_publishers: Mapped[list[PendingOIDCPublisher]] = relationship(
         back_populates="pypi_organization",
     )
+
+    @property
+    def project_create_ratelimit_string(self) -> str | None:
+        """Composed `limits`-syntax string, or None when no override is set."""
+        count = self.project_create_ratelimit_count
+        period = self.project_create_ratelimit_period
+        if count is None and period is None:
+            return None
+        if count is None or period is None:
+            raise ValueError(
+                "Project creation rate limit requires both count and period"
+            )
+        return f"{count} per {period.value}"
 
     @property
     def owners(self):
@@ -459,6 +534,85 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
             self.manual_activation is not None and self.manual_activation.is_active
         )
 
+    @property
+    def is_awaiting_initial_billing(self) -> bool:
+        """Check if this Company organization has never activated billing."""
+        if not self.is_active or self.orgtype != OrganizationType.Company:
+            return False
+
+        if bool(self.subscriptions) or self.manual_activation is not None:
+            return False
+
+        return (
+            self.events.filter(
+                self.Event.tag.in_(
+                    (
+                        EventTag.Organization.SubscriptionCreate,
+                        EventTag.Organization.ManualActivationAdd,
+                    )
+                )
+            ).first()
+            is None
+        )
+
+    @property
+    def lacks_paid_seat(self) -> bool:
+        """Active Company organization without billing in good standing."""
+        return self.is_active and not self.is_in_good_standing()
+
+    def deactivate(self, reason: OrganizationDeactivationReason) -> None:
+        """Deactivate once, preserving the original timestamp and reason."""
+        if not self.is_active:
+            return
+        self.is_active = False
+        self.deactivated = dt.datetime.now(dt.UTC)
+        self.deactivated_reason = reason
+
+    def reactivate(self) -> None:
+        self.is_active = True
+        self.deactivated = None
+        self.deactivated_reason = None
+
+    @property
+    def reactivation_deadline(self) -> dt.date | None:
+        """Last day (UTC) owners can reactivate by paying."""
+        if (
+            self.deactivated is None
+            or self.deactivated_reason != OrganizationDeactivationReason.NoPaidSeat
+        ):
+            return None
+        return (self.deactivated + REACTIVATE_BY_PAYING_WITHIN).date()
+
+    @property
+    def reactivates_on_payment(self) -> bool:
+        deadline = self.reactivation_deadline
+        return (
+            deadline is not None
+            and dt.datetime.now(dt.UTC).date() <= deadline
+            and bool(self.owners)
+        )
+
+    def reactivate_after_payment(self, *, request: Request) -> None:
+        # Lock and reload so a deactivation running right now can't be missed.
+        request.db.get(
+            Organization, self.id, with_for_update=True, populate_existing=True
+        )
+        if not self.reactivates_on_payment:
+            return
+        self.reactivate()
+        self.record_event(
+            tag=EventTag.Organization.OrganizationReactivate,
+            request=request,
+            additional={"reason": "paid_seat"},
+        )
+
+    def can_manage_members(self) -> bool:
+        """Check if this organization may invite or remove members.
+
+        Only for good standing orgs or active orgs needing to invite billing managers.
+        """
+        return self.is_in_good_standing() or self.lacks_paid_seat
+
     def get_billing_status_display(self) -> str:
         """Get a human-readable billing status for display in forms.
 
@@ -467,8 +621,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
         """
         if self.is_in_good_standing():
             return self.name
-        else:
-            return f"{self.name} (Billing inactive)"
+        return f"{self.name} (Billing inactive)"
 
     def __acl__(self):
         session = orm_session_from_obj(self)
@@ -520,6 +673,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                         f"user:{role.user.id}",
                         [
                             Permissions.OrganizationsRead,
+                            Permissions.OrganizationsRoleRemove,
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationsManage,
                             Permissions.OrganizationTeamsManage,
@@ -536,6 +690,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                 # - Manage billing (Permissions.OrganizationsBillingManage)
                 # Disallowed:
                 # - Invite/remove organization member (Permissions.OrganizationsManage)
+                # - Remove own org/team role (Permissions.OrganizationsRoleRemove)
                 # - Create/delete team and add/remove members (OrganizationTeamsManage)
                 # - Add project (Permissions.OrganizationProjectsAdd)
                 # - Remove project (Permissions.OrganizationProjectsRemove)
@@ -566,6 +721,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                         f"user:{role.user.id}",
                         [
                             Permissions.OrganizationsRead,
+                            Permissions.OrganizationsRoleRemove,
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
@@ -590,6 +746,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                         f"user:{role.user.id}",
                         [
                             Permissions.OrganizationsRead,
+                            Permissions.OrganizationsRoleRemove,
                             Permissions.OrganizationTeamsRead,
                         ],
                     )
@@ -601,16 +758,14 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
         for subscription in self.subscriptions:
             if not subscription.is_restricted:
                 return subscription
-        else:
-            return None
+        return None
 
     @property
     def manageable_subscription(self):
         for subscription in self.subscriptions:
             if subscription.is_manageable:
                 return subscription
-        else:
-            return None
+        return None
 
     def customer_name(self, site_name="PyPI"):
         return f"{site_name} Organization - {self.display_name} ({self.name})"
@@ -633,7 +788,7 @@ class OrganizationManualActivation(db.Model):
     seat_limit: Mapped[int] = mapped_column(
         comment="Maximum number of organization members allowed"
     )
-    expires: Mapped[datetime.date] = mapped_column(
+    expires: Mapped[dt.date] = mapped_column(
         comment="Expiration date for the manual activation"
     )
     created: Mapped[datetime_now] = mapped_column(
@@ -652,7 +807,7 @@ class OrganizationManualActivation(db.Model):
     @property
     def is_active(self) -> bool:
         """Check if manual activation is currently active (not expired)."""
-        return datetime.date.today() < self.expires
+        return dt.date.today() < self.expires
 
     @property
     def current_member_count(self) -> int:
@@ -671,12 +826,59 @@ class OrganizationManualActivation(db.Model):
         return max(0, self.seat_limit - self.current_member_count)
 
 
+class OrganizationDeactivationSchedule(db.ModelBase):
+    """Deadline for an unpaid Company org. Deleted once it pays or is deactivated."""
+
+    __tablename__ = "organization_deactivation_schedules"
+
+    __repr__ = make_repr("organization_id", "deactivate_on", "last_notice_days")
+
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        primary_key=True,
+        comment="Foreign key to organization",
+    )
+    organization: Mapped[Organization] = relationship(
+        back_populates="deactivation_schedule"
+    )
+
+    created: Mapped[datetime_now] = mapped_column(
+        comment="Datetime when the deactivation notice period started",
+    )
+    deactivate_on: Mapped[dt.date] = mapped_column(
+        comment="Last day (UTC) to purchase a seat before deactivation",
+    )
+    last_notice_days: Mapped[int] = mapped_column(
+        comment="Days-before-deactivation of the most recent notice",
+    )
+
+
+class OrganizationDeactivationNotice(db.Model):
+    """An email owed to an org's owners, sent in their next daily batch."""
+
+    __tablename__ = "organization_deactivation_notices"
+
+    __repr__ = make_repr("organization_id", "deactivated")
+
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+        comment="Foreign key to organization",
+    )
+    organization: Mapped[Organization] = relationship()
+
+    deactivated: Mapped[bool] = mapped_column(
+        comment="True if the org was deactivated, False for a reminder",
+    )
+
+
 class OrganizationApplicationStatus(enum.StrEnum):
     Submitted = "submitted"
     Declined = "declined"
     Deferred = "deferred"
     MoreInformationNeeded = "moreinformationneeded"
     Approved = "approved"
+    Withdrawn = "withdrawn"
 
 
 class OrganizationMembershipSize(enum.StrEnum):
@@ -695,7 +897,7 @@ class OrganizationApplication(OrganizationMixin, HasObservations, db.Model):
     __repr__ = make_repr("name")
 
     @declared_attr
-    def normalized_name(cls):  # noqa: N805
+    def normalized_name(cls):
         return column_property(func.normalize_pep426_name(cls.name))
 
     submitted_by_id: Mapped[UUID] = mapped_column(
@@ -711,7 +913,7 @@ class OrganizationApplication(OrganizationMixin, HasObservations, db.Model):
         index=True,
         comment="Datetime the request was submitted",
     )
-    updated: Mapped[datetime.datetime | None] = mapped_column(
+    updated: Mapped[dt.datetime | None] = mapped_column(
         onupdate=func.now(),
         comment="Datetime the request was last updated",
     )
@@ -752,30 +954,40 @@ class OrganizationApplication(OrganizationMixin, HasObservations, db.Model):
         back_populates="application", viewonly=True
     )
 
+    def get_observations(self, kind: ObservationKind) -> list[Observation]:
+        return [
+            observation
+            for observation in self.observations
+            if observation.kind == kind.value[0]
+        ]
+
     @property
     def information_requests(self):
-        return sorted(
-            [
-                observation
-                for observation in self.observations
-                if observation.kind == ObservationKind.InformationRequest.value[0]
-            ],
-            key=lambda x: x.created,
-            reverse=True,
-        )
+        return self.get_observations(ObservationKind.InformationRequest)
+
+    @property
+    def notes(self):
+        return self.get_observations(ObservationKind.AdminNote)
+
+    @property
+    def conversation(self):
+        """
+        Information requests and internal notes, merged into a single
+        chronological (oldest first) thread for admin display.
+        """
+        return sorted(self.information_requests + self.notes, key=lambda x: x.created)
 
     def __lt__(self, other: OrganizationApplication) -> bool:
         return self.name < other.name
 
     def __acl__(self):
-        acls = [
+        return [
             (
                 Allow,
                 f"user:{self.submitted_by.id}",
                 (Permissions.OrganizationApplicationsManage,),
             )
         ]
-        return acls
 
 
 class OrganizationNameCatalog(db.Model):
@@ -841,7 +1053,7 @@ class OrganizationInvitation(db.Model):
     )
 
 
-class TeamRoleType(str, enum.Enum):
+class TeamRoleType(enum.StrEnum):
     Member = "Member"
 
 
@@ -873,7 +1085,7 @@ class TeamRole(db.Model):
     team: Mapped[Team] = relationship(lazy=False)
 
 
-class TeamProjectRoleType(str, enum.Enum):
+class TeamProjectRoleType(enum.StrEnum):
     Owner = "Owner"  # Granted "Administer" permissions.
     Maintainer = "Maintainer"  # Granted "Upload" permissions.
 

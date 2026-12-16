@@ -1,19 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import typing
+
+from uuid import UUID
+
 from zope.interface import Interface
+
+from warehouse.constants import RateLimitPeriod
+
+if typing.TYPE_CHECKING:
+    from pyramid.request import Request
 
 
 class IOrganizationService(Interface):
     def get_organization(organization_id):
         """
-        Return the organization object that represents the given organizationid, or None if
-        there is no organization for that ID.
+        Return the organization object that represents the given organizationid, or None
+        if there is no organization for that ID.
         """
 
     def get_organization_by_name(name):
         """
-        Return the organization object corresponding with the given organization name, or None
-        if there is no organization with that name.
+        Return the organization object corresponding with the given organization name,
+        or None if there is no organization with that name.
         """
 
     def get_organization_application(organization_application_id):
@@ -44,12 +53,16 @@ class IOrganizationService(Interface):
         Return a list of all organization objects associated with a given user id.
         """
 
-    def approve_organization_application(organization_application_id, request):
+    def approve_organization_application(
+        organization_application_id, request, claim_orphaned_name=False
+    ):
         """
         Performs operations necessary to approve an organization
         """
 
-    def decline_organization_application(organization_application_id, request):
+    def decline_organization_application(
+        organization_application_id, request, message=""
+    ):
         """
         Performs operations necessary to reject approval of an organization
         """
@@ -69,7 +82,7 @@ class IOrganizationService(Interface):
         attributes.
         """
 
-    def add_catalog_entry(organization_id):
+    def add_catalog_entry(organization_id, claim_orphaned_name=False):
         """
         Adds the organization name to the organization name catalog
         """
@@ -95,7 +108,12 @@ class IOrganizationService(Interface):
         Adds an organization role for the specified org and user
         """
 
-    def delete_organization_role(organization_role_id):
+    def update_organization_role(organization_role_id, role_name, request):
+        """
+        Update an organization role for a specified organization role id
+        """
+
+    def delete_organization_role(organization_role_id, request):
         """
         Delete an organization role for a specified organization role id
         """
@@ -151,6 +169,20 @@ class IOrganizationService(Interface):
         """
         Return the organization project object that represents the given
         organization and project or None
+        """
+
+    def set_project_create_ratelimit(
+        organization_id: UUID,
+        request: Request,
+        count: int | None,
+        period: RateLimitPeriod | None,
+    ) -> str | None:
+        """
+        Override this organization's project-creation rate limit, recording the
+        change on the organization's event log. A `count` of None clears the
+        override.
+
+        Returns the resulting limit string, or None when cleared.
         """
 
     def add_organization_project(organization_id, project_id):
@@ -259,7 +291,8 @@ class IOrganizationService(Interface):
 
     def get_team_project_role(team_project_role_id):
         """
-        Return the team project role object that represents the given team project role id,
+        Return the team project role object that represents the given team project
+        role id.
         """
 
     def add_team_project_role(team_id, project_id, role_name):

@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import pretend
 import pytest
 
 from packaging.version import parse
@@ -13,13 +12,21 @@ from warehouse.packaging.utils import API_VERSION, _valid_simple_detail_context
 
 from ...common.db.accounts import UserFactory
 from ...common.db.packaging import (
-    AlternateRepositoryFactory,
     FileFactory,
     JournalEntryFactory,
     ProjectFactory,
     ProvenanceFactory,
     ReleaseFactory,
 )
+
+
+def _simple_detail_route_url(route, **kw):
+    # `_simple_detail` should look up the file route exactly once, with an empty
+    # path, so it can reuse the prefix for every file. Assert the call shape here
+    # so a wrong route name or path is caught in the unit tests (the functional
+    # tests only catch a wrong route name).
+    assert (route, kw) == ("packaging.file", {"path": ""})
+    return "/file/"
 
 
 def _assert_has_cors_headers(headers):
@@ -55,14 +62,18 @@ class TestContentNegotiation:
                 simple.MIME_PYPI_SIMPLE_V1_JSON,
             ),
             (
-                f"{simple.MIME_TEXT_HTML}, {simple.MIME_PYPI_SIMPLE_V1_HTML}, "
-                f"{simple.MIME_PYPI_SIMPLE_V1_JSON}",
+                (
+                    f"{simple.MIME_TEXT_HTML}, {simple.MIME_PYPI_SIMPLE_V1_HTML}, "
+                    f"{simple.MIME_PYPI_SIMPLE_V1_JSON}"
+                ),
                 simple.MIME_TEXT_HTML,
             ),
             (
-                f"{simple.MIME_TEXT_HTML};q=0.01, "
-                f"{simple.MIME_PYPI_SIMPLE_V1_HTML};q=0.2, "
-                f"{simple.MIME_PYPI_SIMPLE_V1_JSON}",
+                (
+                    f"{simple.MIME_TEXT_HTML};q=0.01, "
+                    f"{simple.MIME_PYPI_SIMPLE_V1_HTML};q=0.2, "
+                    f"{simple.MIME_PYPI_SIMPLE_V1_JSON}"
+                ),
                 simple.MIME_PYPI_SIMPLE_V1_JSON,
             ),
         ],
@@ -75,7 +86,7 @@ class TestContentNegotiation:
 CONTENT_TYPE_PARAMS = [
     (simple.MIME_TEXT_HTML, None),
     (simple.MIME_PYPI_SIMPLE_V1_HTML, None),
-    (simple.MIME_PYPI_SIMPLE_V1_JSON, "json"),
+    (simple.MIME_PYPI_SIMPLE_V1_JSON, "json-with-newline"),
 ]
 
 
@@ -178,12 +189,12 @@ class TestSimpleIndex:
 
 
 class TestSimpleDetail:
-    def test_redirects(self, pyramid_request):
-        project = pretend.stub(normalized_name="foo")
+    def test_redirects(self, pyramid_request, mocker):
+        project = ProjectFactory.build(name="foo")
 
         pyramid_request.matchdict["name"] = "Foo"
-        pyramid_request.current_route_path = pretend.call_recorder(
-            lambda name: "/foobar/"
+        current_route_path = mocker.patch.object(
+            pyramid_request, "current_route_path", return_value="/foobar/"
         )
 
         resp = simple.simple_detail(project, pyramid_request)
@@ -191,7 +202,7 @@ class TestSimpleDetail:
         assert isinstance(resp, HTTPMovedPermanently)
         assert resp.headers["Location"] == "/foobar/"
         _assert_has_cors_headers(resp.headers)
-        assert pyramid_request.current_route_path.calls == [pretend.call(name="foo")]
+        current_route_path.assert_called_once_with(name="foo")
 
     @pytest.mark.parametrize(
         ("content_type", "renderer_override"),
@@ -210,7 +221,6 @@ class TestSimpleDetail:
             "project-status": {"status": "active"},
             "files": [],
             "versions": [],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
         assert simple.simple_detail(project, db_request) == context
@@ -232,18 +242,12 @@ class TestSimpleDetail:
         db_request.matchdict["name"] = project.normalized_name
         user = UserFactory.create()
         je = JournalEntryFactory.create(name=project.name, submitted_by=user)
-        als = [
-            AlternateRepositoryFactory.create(project=project),
-            AlternateRepositoryFactory.create(project=project),
-        ]
-
         context = {
             "meta": {"_last-serial": je.id, "api-version": API_VERSION},
             "name": project.normalized_name,
             "project-status": {"status": "active"},
             "files": [],
             "versions": [],
-            "alternate-locations": sorted(al.url for al in als),
         }
         context = _update_context(context, content_type, renderer_override)
         assert simple.simple_detail(project, db_request) == context
@@ -270,9 +274,8 @@ class TestSimpleDetail:
         ]
         # let's assert the result is ordered by string comparison of version, filename
         files = sorted(files, key=lambda f: (parse(f.release.version), f.filename))
-        urls_iter = (f"/file/{f.filename}" for f in files)
         db_request.matchdict["name"] = project.normalized_name
-        db_request.route_url = lambda *a, **kw: next(urls_iter)
+        db_request.route_url = _simple_detail_route_url
         user = UserFactory.create()
         JournalEntryFactory.create(submitted_by=user)
 
@@ -284,7 +287,7 @@ class TestSimpleDetail:
             "files": [
                 {
                     "filename": f.filename,
-                    "url": f"/file/{f.filename}",
+                    "url": f"/file/{f.path}",
                     "hashes": {"sha256": f.sha256_digest},
                     "requires-python": f.requires_python,
                     "yanked": False,
@@ -296,7 +299,6 @@ class TestSimpleDetail:
                 }
                 for f in files
             ],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
         assert simple.simple_detail(project, db_request) == context
@@ -323,9 +325,8 @@ class TestSimpleDetail:
         ]
         # let's assert the result is ordered by version and filename
         files = sorted(files, key=lambda f: (parse(f.release.version), f.filename))
-        urls_iter = (f"/file/{f.filename}" for f in files)
         db_request.matchdict["name"] = project.normalized_name
-        db_request.route_url = lambda *a, **kw: next(urls_iter)
+        db_request.route_url = _simple_detail_route_url
         user = UserFactory.create()
         je = JournalEntryFactory.create(name=project.name, submitted_by=user)
 
@@ -337,7 +338,7 @@ class TestSimpleDetail:
             "files": [
                 {
                     "filename": f.filename,
-                    "url": f"/file/{f.filename}",
+                    "url": f"/file/{f.path}",
                     "hashes": {"sha256": f.sha256_digest},
                     "requires-python": f.requires_python,
                     "yanked": False,
@@ -349,7 +350,6 @@ class TestSimpleDetail:
                 }
                 for f in files
             ],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
         assert simple.simple_detail(project, db_request) == context
@@ -410,12 +410,11 @@ class TestSimpleDetail:
         ]
 
         files = []
-        for files_release in zip(egg_files, tar_files, wheel_files):
+        for files_release in zip(egg_files, tar_files, wheel_files, strict=False):
             files += files_release
 
-        urls_iter = (f"/file/{f.filename}" for f in files)
         db_request.matchdict["name"] = project.normalized_name
-        db_request.route_url = lambda *a, **kw: next(urls_iter)
+        db_request.route_url = _simple_detail_route_url
         user = UserFactory.create()
         je = JournalEntryFactory.create(name=project.name, submitted_by=user)
 
@@ -427,7 +426,7 @@ class TestSimpleDetail:
             "files": [
                 {
                     "filename": f.filename,
-                    "url": f"/file/{f.filename}",
+                    "url": f"/file/{f.path}",
                     "hashes": {"sha256": f.sha256_digest},
                     "requires-python": f.requires_python,
                     "yanked": False,
@@ -447,7 +446,6 @@ class TestSimpleDetail:
                 }
                 for f in files
             ],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
         assert simple.simple_detail(project, db_request) == context
@@ -480,7 +478,6 @@ class TestSimpleDetail:
             "project-status": {"status": "quarantined"},
             "files": [],
             "versions": [],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
 
@@ -513,7 +510,6 @@ class TestSimpleDetail:
             "project-status": {"status": "archived"},
             "files": [],
             "versions": [],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
 
@@ -521,6 +517,40 @@ class TestSimpleDetail:
 
         if renderer_override is not None:
             assert db_request.override_renderer == renderer_override
+
+    @pytest.mark.parametrize(
+        ("content_type", "renderer_override"),
+        CONTENT_TYPE_PARAMS,
+    )
+    def test_with_quarantined_release_omitted(
+        self, db_request, content_type, renderer_override
+    ):
+        """A release with lifecycle_status=quarantine-enter is excluded from
+        the simple detail, but other releases of the same project remain."""
+        db_request.accept = content_type
+        project = ProjectFactory.create()
+        good_release = ReleaseFactory.create(project=project, version="1.0")
+        quarantined_release = ReleaseFactory.create(
+            project=project,
+            version="2.0",
+            lifecycle_status="quarantine-enter",
+        )
+        good_file = FileFactory.create(
+            release=good_release, filename=f"{project.name}-1.0.tar.gz"
+        )
+        FileFactory.create(
+            release=quarantined_release,
+            filename=f"{project.name}-2.0.tar.gz",
+        )
+
+        db_request.matchdict["name"] = project.normalized_name
+        db_request.route_url = _simple_detail_route_url
+
+        result = simple.simple_detail(project, db_request)
+
+        assert result["versions"] == ["1.0"]
+        assert len(result["files"]) == 1
+        assert result["files"][0]["filename"] == good_file.filename
 
     @pytest.mark.parametrize(
         ("content_type", "renderer_override"),
@@ -539,7 +569,6 @@ class TestSimpleDetail:
             "project-status": {"status": "active"},
             "files": [],
             "versions": [],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
 
@@ -587,40 +616,7 @@ class TestSimpleDetail:
 
         db_request.matchdict["name"] = project.normalized_name
 
-        def route_url(route, **kw):
-            # Rendering the simple index calls route_url once for each file,
-            # and zero or one times per file depending on whether the file
-            # has provenance. We emulate this while testing by maintaining
-            # a dictionary of expected URLs for each route, which are
-            # pulled from as appropriate when a route_url call is made.
-            route_urls = {
-                "packaging.file": {f.path: f"/file/{f.filename}" for f in files},
-                "integrity.provenance": {
-                    (
-                        wheel.release.project.normalized_name,
-                        wheel.release.version,
-                        wheel.filename,
-                    ): (
-                        f"/integrity/{wheel.release.project.normalized_name}/"
-                        f"{wheel.release.version}/{wheel.filename}/provenance"
-                    )
-                },
-            }
-
-            match route:
-                case "packaging.file":
-                    return route_urls[route].get(kw.get("path"), "")
-                case "integrity.provenance":
-                    key = (
-                        kw.get("project_name"),
-                        kw.get("release"),
-                        kw.get("filename"),
-                    )
-                    return route_urls[route].get(key, "")
-                case _:
-                    pytest.fail(f"unexpected route: {route}")
-
-        db_request.route_url = route_url
+        db_request.route_url = _simple_detail_route_url
 
         user = UserFactory.create()
         je = JournalEntryFactory.create(name=project.name, submitted_by=user)
@@ -633,7 +629,7 @@ class TestSimpleDetail:
             "files": [
                 {
                     "filename": f.filename,
-                    "url": f"/file/{f.filename}",
+                    "url": f"/file/{f.path}",
                     "hashes": {"sha256": f.sha256_digest},
                     "requires-python": f.requires_python,
                     "yanked": False,
@@ -651,7 +647,8 @@ class TestSimpleDetail:
                     ),
                     "provenance": (
                         (
-                            f"/integrity/{f.release.project.normalized_name}/"
+                            f"{db_request.application_url}/integrity/"
+                            f"{f.release.project.normalized_name}/"
                             f"{f.release.version}/{f.filename}/provenance"
                         )
                         if f.provenance is not None
@@ -660,7 +657,6 @@ class TestSimpleDetail:
                 }
                 for f in files
             ],
-            "alternate-locations": [],
         }
         context = _update_context(context, content_type, renderer_override)
 
@@ -671,7 +667,7 @@ class TestSimpleDetail:
 
 
 def _update_context(context, content_type, renderer_override):
-    if renderer_override != "json" or content_type in [
+    if renderer_override != "json-with-newline" or content_type in [
         simple.MIME_TEXT_HTML,
         simple.MIME_PYPI_SIMPLE_V1_HTML,
     ]:

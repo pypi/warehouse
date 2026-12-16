@@ -5,33 +5,23 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from pyramid.httpexceptions import HTTPNotFound
 from pyramid.view import view_config
 from sqlalchemy import select
 
+from warehouse.admin.views.helpers import parse_days_param
 from warehouse.authnz import Permissions
-from warehouse.observations.models import Observation, Observer
+from warehouse.observations.models import Observer
 from warehouse.observations.utils import calc_accuracy, classify_observation
+from warehouse.packaging.models import Project
 
 if TYPE_CHECKING:
     from pyramid.request import Request
 
-# Valid time periods for filtering
-ALLOWED_DAYS = (30, 60, 90)
 ALLOWED_DAYS_DETAIL = (30, 60, 90, 0)  # 0 = lifetime (no limit)
-DEFAULT_DAYS = 30
-
-
-def _parse_days_param(request: Request, allowed: tuple[int, ...] = ALLOWED_DAYS) -> int:
-    """Parse and validate the days query parameter."""
-    try:
-        days = int(request.params.get("days", DEFAULT_DAYS))
-        return days if days in allowed else DEFAULT_DAYS
-    except (ValueError, TypeError):
-        return DEFAULT_DAYS
 
 
 def _get_malware_observations(request: Request, days: int):
@@ -40,16 +30,16 @@ def _get_malware_observations(request: Request, days: int):
 
     Returns raw observation data (observer_id, actions, related_id, created).
     """
-    cutoff_date = datetime.now(tz=timezone.utc) - timedelta(days=days)
+    cutoff_date = datetime.now(tz=UTC) - timedelta(days=days)
 
     stmt = select(
-        Observation.observer_id,
-        Observation.actions,
-        Observation.related_id,
-        Observation.created,
+        Project.Observation.observer_id,
+        Project.Observation.actions,
+        Project.Observation.related_id,
+        Project.Observation.created,
     ).where(
-        Observation.kind == "is_malware",
-        Observation.created >= cutoff_date,
+        Project.Observation.kind == "is_malware",
+        Project.Observation.created >= cutoff_date,
     )
     return request.db.execute(stmt).all()
 
@@ -176,16 +166,16 @@ def _get_observer_detail_stats(request: Request, observer: Observer, days: int) 
 
     If days=0, returns all observations (lifetime).
     """
-    stmt = select(Observation).where(
-        Observation.observer_id == observer.id,
-        Observation.kind == "is_malware",
+    stmt = select(Project.Observation).where(
+        Project.Observation.observer_id == observer.id,
+        Project.Observation.kind == "is_malware",
     )
 
     if days > 0:
-        cutoff_date = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        stmt = stmt.where(Observation.created >= cutoff_date)
+        cutoff_date = datetime.now(tz=UTC) - timedelta(days=days)
+        stmt = stmt.where(Project.Observation.created >= cutoff_date)
 
-    stmt = stmt.order_by(Observation.created.desc())
+    stmt = stmt.order_by(Project.Observation.created.desc())
     observations = request.db.scalars(stmt).all()
 
     categorized: dict[str, list] = {
@@ -213,19 +203,19 @@ def _get_observer_time_series(request: Request, observer: Observer, days: int) -
     If days=0, returns all observations (lifetime).
     """
     stmt = select(
-        Observation.created,
-        Observation.actions,
-        Observation.related_id,
+        Project.Observation.created,
+        Project.Observation.actions,
+        Project.Observation.related_id,
     ).where(
-        Observation.observer_id == observer.id,
-        Observation.kind == "is_malware",
+        Project.Observation.observer_id == observer.id,
+        Project.Observation.kind == "is_malware",
     )
 
     if days > 0:
-        cutoff_date = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        stmt = stmt.where(Observation.created >= cutoff_date)
+        cutoff_date = datetime.now(tz=UTC) - timedelta(days=days)
+        stmt = stmt.where(Project.Observation.created >= cutoff_date)
 
-    stmt = stmt.order_by(Observation.created.asc())
+    stmt = stmt.order_by(Project.Observation.created.asc())
     observations = request.db.execute(stmt).all()
 
     return _aggregate_weekly_time_series(observations)
@@ -242,7 +232,7 @@ def _get_observer_time_series(request: Request, observer: Observer, days: int) -
 )
 def observer_reputation_dashboard(request: Request):
     """Display the Observer reputation dashboard with statistics and charts."""
-    days = _parse_days_param(request)
+    days = parse_days_param(request)
 
     # Single query for all observations - used by both stats and time series
     observations = _get_malware_observations(request, days)
@@ -292,7 +282,7 @@ def observer_detail(request: Request):
     if not observer:
         raise HTTPNotFound("Observer not found")
 
-    days = _parse_days_param(request, allowed=ALLOWED_DAYS_DETAIL)
+    days = parse_days_param(request, allowed=ALLOWED_DAYS_DETAIL)
     categorized = _get_observer_detail_stats(request, observer, days)
     time_series = _get_observer_time_series(request, observer, days)
 

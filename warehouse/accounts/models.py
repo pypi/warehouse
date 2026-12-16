@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import enum
 
 from typing import TYPE_CHECKING
@@ -28,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from warehouse import db
 from warehouse.authnz import Permissions
+from warehouse.constants import RateLimitPeriod
 from warehouse.events.models import HasEvents
 from warehouse.ip_addresses.models import IpAddress
 from warehouse.observations.models import HasObservations, HasObservers, ObservationKind
@@ -37,6 +38,8 @@ from warehouse.utils.db import orm_session_from_obj
 from warehouse.utils.db.types import TZDateTime, bool_false, datetime_now
 
 if TYPE_CHECKING:
+    from sqlalchemy.sql import ColumnElement
+
     from warehouse.macaroons.models import Macaroon
     from warehouse.oidc.models import PendingOIDCPublisher
     from warehouse.organizations.models import (
@@ -74,6 +77,17 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
             "username ~* '^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$'",
             name="users_valid_username",
         ),
+        CheckConstraint(
+            "(project_create_ratelimit_count IS NULL) = "
+            "(project_create_ratelimit_period IS NULL)",
+            name="users_project_create_ratelimit_complete",
+        ),
+        Index(
+            "idx_users_username_trgm",
+            "username",
+            postgresql_using="gin",
+            postgresql_ops={"username": "gin_trgm_ops"},
+        ),
     )
 
     __repr__ = make_repr("username")
@@ -81,14 +95,16 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
     username: Mapped[str] = mapped_column(CITEXT, unique=True)
     name: Mapped[str] = mapped_column(String(length=100))
     password: Mapped[str] = mapped_column(String(length=128))
-    password_date: Mapped[datetime.datetime | None] = mapped_column(
+    password_date: Mapped[dt.datetime | None] = mapped_column(
         TZDateTime, server_default=sql.func.now()
     )
     is_active: Mapped[bool_false]
     is_frozen: Mapped[bool_false]
     is_superuser: Mapped[bool_false]
     is_support: Mapped[bool_false]
+    is_security: Mapped[bool_false]
     is_moderator: Mapped[bool_false]
+    is_org_application_reviewer: Mapped[bool_false]
     is_psf_staff: Mapped[bool_false]
     is_observer: Mapped[bool_false] = mapped_column(
         comment="Is this user allowed to add Observations?"
@@ -96,10 +112,23 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
     prohibit_password_reset: Mapped[bool_false]
     hide_avatar: Mapped[bool_false]
     date_joined: Mapped[datetime_now | None]
-    last_login: Mapped[datetime.datetime | None] = mapped_column(
+    last_login: Mapped[dt.datetime | None] = mapped_column(
         TZDateTime, server_default=sql.func.now()
     )
     disabled_for: Mapped[DisableReason | None]
+
+    project_create_ratelimit_count: Mapped[int | None] = mapped_column(
+        comment=(
+            "Project creation rate limit count, e.g. the 20 in '20 per hour'. "
+            "NULL means no override: the configured default applies."
+        ),
+    )
+    project_create_ratelimit_period: Mapped[RateLimitPeriod | None] = mapped_column(
+        comment=(
+            "Period the count is measured over. Must be NULL exactly when "
+            "project_create_ratelimit_count is NULL."
+        ),
+    )
 
     totp_secret: Mapped[int | None] = mapped_column(LargeBinary(length=20))
     last_totp_value: Mapped[str | None]
@@ -132,6 +161,7 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
     role_invitations: Mapped[list[RoleInvitation]] = orm.relationship(
         "RoleInvitation",
         back_populates="user",
+        cascade="all, delete-orphan",
     )
 
     organization_applications: Mapped[list[OrganizationApplication]] = orm.relationship(
@@ -170,6 +200,7 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
 
     organization_invitations: Mapped[list[OrganizationInvitation]] = orm.relationship(
         back_populates="user",
+        cascade="all, delete-orphan",
     )
 
     teams: Mapped[list[Team]] = orm.relationship(
@@ -201,23 +232,26 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
         primaries = [x for x in self.emails if x.primary]
         if primaries:
             return primaries[0]
+        return None
 
     @property
     def public_email(self):
         publics = [x for x in self.emails if x.public]
         if publics:
             return publics[0]
+        return None
 
     @hybrid_property
-    def email(self):
+    def email(self) -> str | None:
         primary_email = self.primary_email
         return primary_email.email if primary_email else None
 
-    @email.expression  # type: ignore
-    def email(self):
+    @email.inplace.expression
+    @classmethod
+    def _email_expression(cls) -> ColumnElement[str | None]:
         return (
             select(Email.email)
-            .where((Email.user_id == self.id) & (Email.primary.is_(True)))
+            .where((Email.user_id == cls.id) & (Email.primary.is_(True)))
             .scalar_subquery()
         )
 
@@ -254,7 +288,7 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
     @property
     def recent_events(self):
         session = orm_session_from_obj(self)
-        last_ninety = datetime.datetime.now() - datetime.timedelta(days=90)
+        last_ninety = dt.datetime.now() - dt.timedelta(days=90)
         return (
             session.query(User.Event)
             .filter(
@@ -269,11 +303,26 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
             [
                 self.is_superuser,
                 self.is_support,
+                self.is_security,
                 self.is_moderator,
                 self.is_psf_staff,
+                self.is_org_application_reviewer,
                 self.prohibit_password_reset,
             ]
         )
+
+    @property
+    def project_create_ratelimit_string(self) -> str | None:
+        """Composed `limits`-syntax string, or None when no override is set."""
+        count = self.project_create_ratelimit_count
+        period = self.project_create_ratelimit_period
+        if count is None and period is None:
+            return None
+        if count is None or period is None:
+            raise ValueError(
+                "Project creation rate limit requires both count and period"
+            )
+        return f"{count} per {period.value}"
 
     @property
     def active_account_recoveries(self):
@@ -291,8 +340,12 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
             principals.append("group:admins")
         if self.is_support:
             principals.append("group:support")
+        if self.is_security:
+            principals.append("group:security")
         if self.is_moderator or self.is_superuser or self.is_support:
             principals.append("group:moderators")
+        if self.is_org_application_reviewer:
+            principals.append("group:org_application_reviewers")
         if self.is_psf_staff or self.is_superuser:
             principals.append("group:psf_staff")
         if self.is_observer or self.is_superuser:
@@ -310,21 +363,27 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
                 Allow,
                 "group:admins",
                 (
+                    Permissions.AdminProjectsQuarantine,
                     Permissions.AdminProjectsWrite,
                     Permissions.AdminUsersRead,
                     Permissions.AdminUsersWrite,
                     Permissions.AdminUsersEmailWrite,
                     Permissions.AdminUsersAccountRecoveryWrite,
+                    Permissions.AdminUsersRecoveryCodesBurn,
+                    Permissions.AdminUsersExport,
                     Permissions.AdminDashboardSidebarRead,
+                    Permissions.AdminVulnerabilitiesRead,
                 ),
             ),
             (
                 Allow,
                 "group:support",
                 (
+                    Permissions.AdminProjectsQuarantine,
                     Permissions.AdminUsersRead,
                     Permissions.AdminUsersEmailWrite,
                     Permissions.AdminUsersAccountRecoveryWrite,
+                    Permissions.AdminUsersRecoveryCodesBurn,
                     Permissions.AdminDashboardSidebarRead,
                 ),
             ),
@@ -332,6 +391,11 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
                 Allow,
                 "group:moderators",
                 (Permissions.AdminUsersRead, Permissions.AdminDashboardSidebarRead),
+            ),
+            (
+                Allow,
+                "group:security",
+                (Permissions.AdminProjectsQuarantine, Permissions.AdminUsersRead),
             ),
         ]
 
@@ -362,7 +426,7 @@ class UserTermsOfServiceEngagement(db.Model):
         ForeignKey("users.id", onupdate="CASCADE", ondelete="CASCADE"),
     )
     revision: Mapped[str]
-    created: Mapped[datetime.datetime] = mapped_column(TZDateTime)
+    created: Mapped[dt.datetime] = mapped_column(TZDateTime)
     engagement: Mapped[TermsOfServiceEngagement]
 
     user: Mapped[User] = orm.relationship(
@@ -399,7 +463,7 @@ class RecoveryCode(db.Model):
     user: Mapped[User] = orm.relationship(back_populates="recovery_codes")
     code: Mapped[str] = mapped_column(String(length=128))
     generated: Mapped[datetime_now]
-    burned: Mapped[datetime.datetime | None]
+    burned: Mapped[dt.datetime | None]
 
 
 class UnverifyReasons(enum.Enum):
@@ -407,6 +471,11 @@ class UnverifyReasons(enum.Enum):
     HardBounce = "hard bounce"
     SoftBounce = "soft bounce"
     DomainInvalid = "domain status invalid"
+
+
+def email_domain(address: str) -> str:
+    """The domain part of an email address, lowercased."""
+    return address.rsplit("@", 1)[-1].lower()
 
 
 class Email(db.ModelBase):
@@ -431,7 +500,7 @@ class Email(db.ModelBase):
     transient_bounces: Mapped[int] = mapped_column(server_default=sql.text("0"))
 
     # Domain validation information
-    domain_last_checked: Mapped[datetime.datetime | None] = mapped_column(
+    domain_last_checked: Mapped[dt.datetime | None] = mapped_column(
         comment="Last time domain was checked with the domain validation service.",
         index=True,
     )
@@ -442,7 +511,7 @@ class Email(db.ModelBase):
 
     @property
     def domain(self):
-        return self.email.split("@")[-1].lower()
+        return email_domain(self.email)
 
 
 class ProhibitedEmailDomain(db.Model):
@@ -459,7 +528,9 @@ class ProhibitedEmailDomain(db.Model):
         ForeignKey("users.id"),
         index=True,
     )
-    prohibited_by: Mapped[User] = orm.relationship(User)
+    # Nullable: rows the disposable-domain check writes have no admin behind
+    # them, so every reader has to guard before reaching for .username.
+    prohibited_by: Mapped[User | None] = orm.relationship(User)
     comment: Mapped[str] = mapped_column(server_default="")
 
 
@@ -488,7 +559,7 @@ class ProhibitedUserName(db.Model):
     comment: Mapped[str] = mapped_column(server_default="")
 
 
-class UniqueLoginStatus(str, enum.Enum):
+class UniqueLoginStatus(enum.StrEnum):
     PENDING = "pending"
     CONFIRMED = "confirmed"
 
@@ -532,7 +603,7 @@ class UserUniqueLogin(db.Model):
         default=UniqueLoginStatus.PENDING,
         server_default=UniqueLoginStatus.PENDING.value,
     )
-    expires: Mapped[datetime.datetime | None] = mapped_column(TZDateTime)
+    expires: Mapped[dt.datetime | None] = mapped_column(TZDateTime)
 
     def __repr__(self):
         return (
@@ -569,7 +640,7 @@ class AccountAssociation(db.Model):
     )
 
     created: Mapped[datetime_now]
-    updated: Mapped[datetime.datetime | None] = mapped_column(onupdate=sql.func.now())
+    updated: Mapped[dt.datetime | None] = mapped_column(onupdate=sql.func.now())
 
     _user_id: Mapped[UUID] = mapped_column(
         "user_id",

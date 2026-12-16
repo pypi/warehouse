@@ -19,7 +19,7 @@ DISALLOW_DUPLICATE_EXTRA_IDS = {
     0x7075,  # Info-ZIP Unicode Path
 }
 # Unprintable characters we disallow from filenames.
-UNPRINTABLE_CHARS = set(range(0x00, 0x20)) | {0x7F}
+UNPRINTABLE_CHARS = set(range(0x00, 0x20)) | {0x7F}  # noqa: PIE808
 
 
 class InvalidZipFileError(Exception):
@@ -51,7 +51,7 @@ def _contains_unprintable_chars(value: bytes) -> bool:
 
 
 def _handle_local_file_header(
-    fp: typing.IO[bytes], zipfile_files_and_sizes: dict[str, int]
+    fp: typing.IO[bytes], cd_entries: dict[str, zipfile.ZipInfo]
 ) -> bytes:
     """
     Parses the body of a Local File header. Returns
@@ -60,9 +60,14 @@ def _handle_local_file_header(
     See section 4.3.7 of APPNOTE.TXT.
     """
     data = _read_check(fp, 26)
-    gpbf, compress_method, compressed_size, filename_size, extra_size = struct.unpack(
-        "<xxHHxxxxxxxxLxxxxHH", data
-    )
+    (
+        gpbf,
+        compress_method,
+        compressed_size,
+        file_size,
+        filename_size,
+        extra_size,
+    ) = struct.unpack("<xxHHxxxxxxxxLLHH", data)
     filename = _read_check(fp, filename_size)
     extra = _read_check(fp, extra_size)
 
@@ -82,7 +87,6 @@ def _handle_local_file_header(
         seen_extra_ids.add(extra_id)
 
         if extra_id == 0x0001:
-
             # ZIP64 extras must be one of these lengths.
             if extra_data_size not in (0, 8, 16, 24, 28):
                 raise InvalidZipFileError("Malformed zip file")
@@ -93,6 +97,8 @@ def _handle_local_file_header(
             if extra_data_size == 0:
                 if compressed_size == 0xFFFFFFFF:
                     raise InvalidZipFileError("Malformed zip file")
+                if file_size == 0xFFFFFFFF:
+                    raise InvalidZipFileError("Malformed zip file")
 
             # We only have uncompressed size, so we have to
             # double-check that we're NOT using compression
@@ -102,11 +108,17 @@ def _handle_local_file_header(
                 if compress_method != 0x0000:  # "STORE" method
                     raise InvalidZipFileError("Malformed zip file")
                 # Use uncompressed size, the first field in the extra data.
-                (compressed_size,) = struct.unpack("<Q", extra[4:12])
+                (uncompressed_size,) = struct.unpack("<Q", extra[4:12])
+                compressed_size = uncompressed_size
+                if file_size == 0xFFFFFFFF:
+                    file_size = uncompressed_size
 
             else:
-                # We receive an explicit compressed ZIP64 size.
-                # This is the second field in the extra data.
+                # We receive both uncompressed and compressed ZIP64 sizes.
+                # Only override file_size header values when they use the
+                # 0xFFFFFFFF sentinel, per the ZIP spec (APPNOTE.TXT 4.5.3).
+                if file_size == 0xFFFFFFFF:
+                    (file_size,) = struct.unpack("<Q", extra[4:12])
                 (compressed_size,) = struct.unpack("<Q", extra[12:20])
 
         elif extra_id == 0x7075:
@@ -132,13 +144,25 @@ def _handle_local_file_header(
     if has_data_descriptor:
         raise InvalidZipFileError("ZIP contains a data descriptor")
     try:
-        filename_as_str = filename.decode("utf-8")
-        if zipfile_files_and_sizes[filename_as_str] != compressed_size:
-            raise InvalidZipFileError("Mis-matched data size")
+        entry = cd_entries[filename.decode("utf-8")]
     except UnicodeError:
         raise InvalidZipFileError("Filename not unicode")
     except KeyError:
         raise InvalidZipFileError("Filename not in central directory")
+
+    # Note: https://github.com/python/cpython/pull/161948 provides a similar
+    # check in CPython itself, but isn't in a release yet. It's also lazy
+    # unlike our eager check here, meaning that it would only cover
+    # members that Warehouse explicitly calls `ZipFile.open()` on.
+    # We could choose to move to that upstream mitigation by explicitly
+    # opening each member, even if we don't actually need its contents
+    # for Warehouse's own purposes.
+    if entry.compress_type != compress_method:
+        raise InvalidZipFileError("Mis-matched compression method")
+    if entry.compress_size != compressed_size:
+        raise InvalidZipFileError("Mis-matched data size")
+    if entry.file_size != file_size:
+        raise InvalidZipFileError("Mis-matched file size")
 
     _seek_check(fp, compressed_size)
 
@@ -153,7 +177,7 @@ def _handle_central_directory_header(fp: typing.IO[bytes]) -> tuple[bytes, bytes
     See section 4.3.12 of APPNOTE.TXT.
     """
     data = _read_check(fp, 42)
-    compressed_size, filename_size, extra_size, comment_size, offset = struct.unpack(
+    _compressed_size, filename_size, extra_size, comment_size, _offset = struct.unpack(
         "<xxxxxxxxxxxxxxxxLxxxxHHHxxxxxxxxL", data
     )
     if comment_size != 0:
@@ -167,9 +191,10 @@ def _handle_central_directory_header(fp: typing.IO[bytes]) -> tuple[bytes, bytes
     return filename, extra
 
 
-def _handle_eocd(fp: typing.IO[bytes]) -> tuple[int, int, int]:
+def _handle_eocd(fp: typing.IO[bytes]) -> tuple[tuple[int, int, int], bytes]:
     """
     Parses the body of an End of Central Directory (EOCD) record.
+    Returns the central directory fields and the archive comment.
 
     See section 4.3.16 of APPNOTE.TXT.
     """
@@ -183,8 +208,8 @@ def _handle_eocd(fp: typing.IO[bytes]) -> tuple[int, int, int]:
     ) = struct.unpack("<xxxxHHLLH", data)
     if cd_records_on_disk != cd_records:
         raise InvalidZipFileError("Malformed zip file")
-    _seek_check(fp, comment_size)
-    return cd_records, cd_size, cd_offset
+    comment = _read_check(fp, comment_size)
+    return (cd_records, cd_size, cd_offset), comment
 
 
 def _handle_eocd64(fp: typing.IO[bytes]) -> tuple[int, int, int]:
@@ -216,7 +241,7 @@ def _handle_eocd64_locator(fp: typing.IO[bytes]) -> int:
     return eocd64_offset
 
 
-def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
+def _validate_zipfile(archive: zipfile.ZipFile, *, metrics) -> tuple[bool, str | None]:
     """
     Validates that a ZIP file would parse the same through
     a ZIP implementation that checks the Central Directory
@@ -228,32 +253,26 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
 
     Implemented using the ZIP standard (APPNOTE.TXT):
     https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
+
+    ``archive`` must be open; its underlying stream position is restored
+    before returning.
     """
 
-    # Process the zipfile through Python's
-    # zipfile processor, the same used by
-    # pip and other Python installers.
-    try:
-        zfp = zipfile.ZipFile(zip_filepath, mode="r")
-        # Store compression sizes from the CD for use later.
-        zipfile_files = {zfi.orig_filename: zfi.compress_size for zfi in zfp.filelist}
-    except zipfile.BadZipfile as e:
-        return False, e.args[0]
+    # Use the original filenames to match local headers to the entries
+    # Python's zipfile read from the central directory.
+    entries = archive.infolist()
+    cd_entries = {zfi.orig_filename: zfi for zfi in entries}
 
-    with open(zip_filepath, mode="rb") as fp:
+    assert archive.fp is not None
+    fp = archive.fp
+    original_position = fp.tell()
+    try:
+        fp.seek(0)
         # Track filenames that have been seen in
         # Local File and Central Directory headers
         # to avoid duplicates or missing entries.
         local_filenames = set()
         cd_filenames = set()
-
-        # These variables enforce the requirements
-        # of EOCD for ZIP64. ZIP64 has its own EOCD
-        # record, but that record may be followed by
-        # a EOCD64 Locator and/or a '0xFF'-filled
-        # non-ZIP64 EOCD record.
-        expected_eocd64_offset = None
-        actual_eocd64_offset = None
 
         # Track the number of CD records
         # and their sizes.
@@ -261,23 +280,9 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
         cd_offset = None
         cd_size = 0
 
-        # Values from EOCD or EOCD64.
-        eocd_cd_records = None
-        eocd_cd_offset = None
-        eocd_cd_size = None
-
         while True:
             try:
                 signature = _read_check(fp, 4)
-
-                # Only accept EOCD after an EOCD64 if we've
-                # seen the EOCD64 Locator first.
-                if (
-                    signature == RECORD_SIG_EOCD
-                    and expected_eocd64_offset is not None
-                    and actual_eocd64_offset is None
-                ):
-                    return False, "Malformed zip file"
 
                 # Central Directory File Header
                 if signature == RECORD_SIG_CENTRAL_DIRECTORY:
@@ -299,24 +304,33 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
 
                 # Local File Header
                 elif signature == RECORD_SIG_LOCAL_FILE:
-                    filename = _handle_local_file_header(fp, zipfile_files)
+                    filename = _handle_local_file_header(fp, cd_entries)
                     if filename in local_filenames:
                         raise InvalidZipFileError("Duplicate filename in local headers")
                     local_filenames.add(filename)
 
                 # End of Central Directory
-                elif signature == RECORD_SIG_EOCD:
+                elif signature in (RECORD_SIG_EOCD, RECORD_SIG_EOCD64):
                     # If the ZIP is empty then we expect
                     # to see zero CD entries.
                     if cd_offset is None:
                         cd_offset = fp.tell() - 4
 
-                    # If this archive is ZIP64 we use the values
-                    # from the EOCD64 values, otherwise use EOCD values.
-                    if actual_eocd64_offset is not None and eocd_cd_offset is not None:
-                        _handle_eocd(fp)
+                    if signature == RECORD_SIG_EOCD64:
+                        # zipfile follows the locator. It must point to the
+                        # same end record we found walking the archive.
+                        eocd64_offset = fp.tell() - 4
+                        eocd_values = _handle_eocd64(fp)
+                        if _read_check(fp, 4) != RECORD_SIG_EOCD64_LOCATOR:
+                            raise InvalidZipFileError("Malformed zip file")
+                        if _handle_eocd64_locator(fp) != eocd64_offset:
+                            raise InvalidZipFileError("Mismatched ZIP64 locator")
+                        if _read_check(fp, 4) != RECORD_SIG_EOCD:
+                            raise InvalidZipFileError("Malformed zip file")
+                        _, comment = _handle_eocd(fp)
                     else:
-                        eocd_cd_records, eocd_cd_size, eocd_cd_offset = _handle_eocd(fp)
+                        eocd_values, comment = _handle_eocd(fp)
+                    eocd_cd_records, eocd_cd_size, eocd_cd_offset = eocd_values
 
                     if eocd_cd_records != cd_records:
                         raise InvalidZipFileError(
@@ -332,17 +346,8 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
 
                     break  # This always means the end of a ZIP.
 
-                # End of Central Directory (ZIP64)
-                elif signature == RECORD_SIG_EOCD64:
-                    # We cross-check this value if
-                    # we see EOCD64 Locator later.
-                    # -4 because we just read signature bytes.
-                    expected_eocd64_offset = fp.tell() - 4
-                    eocd_cd_records, eocd_cd_size, eocd_cd_offset = _handle_eocd64(fp)
-
-                # End of Central Directory (ZIP64) Locator
                 elif signature == RECORD_SIG_EOCD64_LOCATOR:
-                    actual_eocd64_offset = _handle_eocd64_locator(fp)
+                    raise InvalidZipFileError("Mismatched ZIP64 locator")
 
                 # Note that there are other record types,
                 # but I didn't find any on PyPI, and they don't
@@ -359,6 +364,11 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
         if cd_filenames != local_filenames:  # pragma: no cover
             return False, "Mis-matched local headers and central directory"
 
+        # Check both original and decoded names. Unicode Path extra fields
+        # can give distinct entries the same filename in zipfile.
+        if len({entry.filename for entry in cd_entries.values()}) != len(entries):
+            return False, "Duplicate filename in central directory"
+
         # Detect whether there is trailing data
         # after the end of the zip file.
         # This can indicate ZIP files that are
@@ -368,22 +378,51 @@ def validate_zipfile(zip_filepath: str) -> tuple[bool, str | None]:
         if cur != fp.tell():
             return False, "Trailing data"
 
-    return True, None
+        # zipfile searches backward and can mistake this signature in the
+        # comment for the EOCD. Use the comment from the forward parser.
+        if RECORD_SIG_EOCD in comment:
+            return False, "EOCD signature in archive comment"
+        # zipfile can also find a ZIP64 locator in the last 20 bytes of a
+        # central directory entry, where the forward parser sees no locator.
+        if archive.start_dir != cd_offset:
+            return False, "Mismatched central directory offset"
+
+        if comment and metrics is not None:
+            metrics.increment(
+                "warehouse.upload.zipfile.policy_error",
+                tags=["reason:archive-comment"],
+            )
+
+        return True, None
+    finally:
+        fp.seek(original_position)
+
+
+def validate_zipfile(
+    archive: str | zipfile.ZipFile, *, metrics=None
+) -> tuple[bool, str | None]:
+    if isinstance(archive, zipfile.ZipFile):
+        return _validate_zipfile(archive, metrics=metrics)
+    try:
+        with zipfile.ZipFile(archive, mode="r") as zip_archive:
+            return _validate_zipfile(zip_archive, metrics=metrics)
+    except zipfile.BadZipFile as exc:
+        return False, str(exc)
 
 
 def main(argv) -> int:  # pragma: no cover
     if len(argv) != 1:
-        print("Usage: python -m warehouse.utils.zipfiles <ZIP path>")
+        print("Usage: python -m warehouse.utils.zipfiles <ZIP path>")  # noqa: T201
         return 1
     zip_filepath = argv[0]
     zip_filename = os.path.basename(zip_filepath)
     ok, error = validate_zipfile(zip_filepath)
     if ok:
-        print(f"{zip_filename}: OK")
+        print(f"{zip_filename}: OK")  # noqa: T201
     else:
-        print(f"{zip_filename}: {error}")
+        print(f"{zip_filename}: {error}")  # noqa: T201
     return 0 if ok else 1
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

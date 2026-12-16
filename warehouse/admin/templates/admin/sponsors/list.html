@@ -16,29 +16,43 @@
     <a class="btn btn-primary" href="{{ request.route_path('admin.sponsor.create') }}"><i class="fa fa-plus"></i> Create Sponsor</a>
   </div>
   {% endif %}
-  <div class="card-body table-responsive p-0">
-    <table class="table table-hover table-striped">
+  <div class="card-body">
+    <table id="sponsors" class="table table-hover table-striped"
+           data-tabulator
+           data-tabulator-column-menu
+           tabulator-layout="fitDataFill"
+           tabulator-responsiveLayout="collapse"
+           tabulator-headerSortTristate="true"
+           tabulator-pagination="true"
+           tabulator-paginationSize="50"
+           tabulator-placeholder="No sponsors">
       <thead>
       <tr>
-        <th>Active?</th>
+        <th tabulator-responsive="2">Active?</th>
         <th>Name</th>
-        <th>Visibility</th>
+        <th>Level</th>
+        <th tabulator-responsive="4">Order</th>
+        <th tabulator-responsive="3">Visibility</th>
       </tr>
       </thead>
 
       <tbody>
       {% for sponsor in sponsors %}
       <tr>
-        <td><i class="fa {% if sponsor.is_active %}fa-check text-green{% else %}fa-times text-red{% endif %}"></i></td>
+        {#- The label is what sorting and filtering read; an icon on its own has
+            no text and no accessible name either. Yes and No, since a filter
+            for "active" would match "Inactive" too. -#}
+        <td><i class="fa {% if sponsor.is_active %}fa-check text-green{% else %}fa-times text-red{% endif %}"></i> <span class="sr-only">{{ "Yes" if sponsor.is_active else "No" }}</span></td>
         <td>
           <a href="{{ request.route_path('admin.sponsor.edit', sponsor_id=sponsor.id) }}">{{ sponsor.name }}</a>
         </td>
+        <td>{{ sponsor.level_name or '' }}</td>
+        <td>{{ sponsor.level_order or '' }}</td>
         <td>{{ sponsor.visibility }}</td>
       </tr>
       {% endfor %}
       </tbody>
     </table>
-
   </div>
 </div>
 {% endblock content %}

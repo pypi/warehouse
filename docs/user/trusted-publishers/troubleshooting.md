@@ -4,6 +4,24 @@ title: Troubleshooting
 
 # Troubleshooting
 
+## Forbidden triggers on GitHub
+
+!!! note
+
+    The list of forbidden triggers may change over time.
+
+Certain workflow triggers on GitHub Actions are fundamentally dangerous,
+and have historically been used by attackers to compromise package registry
+uploads.
+
+As a result, PyPI currently forbids Trusted Publishing flows that come
+from certain triggers, even if everything else about the flow is valid.
+
+The set of currently forbidden triggers is:
+
+- `pull_request_target`
+- `issue_comment`
+
 ## Reusable workflows on GitHub
 
 [Reusable workflows] cannot currently be used as the workflow in a Trusted
@@ -60,7 +78,7 @@ endpoint:
   as configured when the publisher was configured on PyPI.
 * `invalid-publisher` for a previously-working project: this usually indicates
   a typo or that something has changed on either side. One example we've seen
-  is when a source repository is renamed, and the configration on PyPI
+  is when a source repository is renamed, and the configuration on PyPI
   continues to use the old repository name. For GitHub, check that the
   `repository_owner`, `repository` and workflow filename values are the same on
   both sides.

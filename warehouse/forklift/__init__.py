@@ -7,11 +7,6 @@
 from rfc3986 import builder
 
 
-def _help_url(request, **kwargs):
-    warehouse_domain = request.registry.settings.get("warehouse.domain")
-    return request.route_url("help", _host=warehouse_domain, **kwargs)
-
-
 def _user_docs_url(request, path, anchor: str | None = None):
     docs_domain = request.registry.settings.get("userdocs.domain")
     return (
@@ -35,7 +30,10 @@ def includeme(config):
 
     # Add the routes that we'll be using in Forklift.
     config.add_legacy_action_route(
-        "forklift.legacy.file_upload", "file_upload", domain=forklift
+        "forklift.legacy.file_upload",
+        "file_upload",
+        auth_methods={"basic-auth", "macaroon"},
+        domain=forklift,
     )
     config.add_legacy_action_route("forklift.legacy.submit", "submit", domain=forklift)
     config.add_legacy_action_route(
@@ -49,7 +47,6 @@ def includeme(config):
         "forklift.legacy.missing_trailing_slash", "/legacy", domain=forklift
     )
 
-    config.add_request_method(_help_url, name="help_url")
     config.add_request_method(_user_docs_url, name="user_docs_url")
 
     if forklift:

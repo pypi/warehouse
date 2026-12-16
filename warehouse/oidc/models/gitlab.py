@@ -27,6 +27,7 @@ from warehouse.organizations.models import OIDCIssuerType
 if typing.TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from warehouse.oidc.services import OIDCPublisherService
     from warehouse.organizations.models import Organization
 
 GITLAB_OIDC_ISSUER_URL = "https://gitlab.com"
@@ -49,15 +50,14 @@ _WORKFLOW_FILEPATH_RE = re.compile(
     )
     (?=@)             # lookahead match for `@`, constraining the group above
     """,
-    re.X,
+    re.VERBOSE,
 )
 
 
 def _extract_workflow_filepath(ci_config_ref_uri: str) -> str | None:
     if match := _WORKFLOW_FILEPATH_RE.search(ci_config_ref_uri):
         return match.group(0)
-    else:
-        return None
+    return None
 
 
 def _check_project_path(
@@ -130,6 +130,26 @@ def _check_environment(
     return ground_truth == signed_claim
 
 
+def _check_namespace_id(
+    ground_truth: str | None,
+    signed_claim: str | None,
+    _all_signed_claims: SignedClaims,
+    **_kwargs,
+) -> bool:
+    # GitLab's API can't return the ID of a personal namespace, so a publisher
+    # records namespace_id from the first token it verifies instead of at
+    # registration. Until then there is nothing to compare against.
+    # See: https://github.com/pypi/warehouse/issues/15643
+    if ground_truth and signed_claim != ground_truth:
+        raise InvalidPublisherError(
+            "The namespace_id claim does not match the namespace ID recorded for "
+            "this publisher. If the GitLab namespace was deleted and re-created, see "
+            "https://docs.pypi.org/trusted-publishers/security-model/"
+        )
+
+    return True
+
+
 def _check_sub(
     ground_truth: str,
     signed_claim: str | None,
@@ -179,12 +199,18 @@ class GitLabPublisherMixin:
 
     __required_unverifiable_claims__: set[str] = {"ref_path", "sha"}
 
+    # GitLab supports custom issuers (self-managed instances).
+    # lookup_by_claims filters by cls.issuer_url == signed_claims["iss"],
+    # ensuring a self-managed instance can only match publishers registered
+    # with that specific issuer URL.
+    __supports_custom_issuer__: bool = True
+
     __optional_verifiable_claims__: dict[str, CheckClaimCallable[Any]] = {
         "environment": _check_environment,
     }
 
     __unchecked_claims__ = {
-        # We are not currently verifying project_id or namespace_id to protect against
+        # We are not currently verifying project_id to protect against
         # resurrection attacks: https://github.com/pypi/warehouse/issues/15643
         "project_id",
         "namespace_id",
@@ -213,6 +239,13 @@ class GitLabPublisherMixin:
         "job_project_id",
         "job_project_path",
         "job_source",
+        # In a merge request pipeline these name the MR's source project, which
+        # project_path already names. Otherwise they match the job_project_*
+        # claims.
+        "source_namespace_id",
+        "source_namespace_path",
+        "source_project_id",
+        "source_project_path",
     }
 
     # Get the most specific publisher from a list of publishers,
@@ -222,11 +255,12 @@ class GitLabPublisherMixin:
     def _get_publisher_for_environment(
         cls, publishers: list[Self], environment: str | None
     ) -> Self | None:
-        if environment:
-            if specific_publisher := first_true(
+        if environment and (
+            specific_publisher := first_true(
                 publishers, pred=lambda p: p.environment == environment
-            ):
-                return specific_publisher
+            )
+        ):
+            return specific_publisher
 
         if general_publisher := first_true(
             publishers, pred=lambda p: p.environment == ""
@@ -298,11 +332,11 @@ class GitLabPublisherMixin:
         return GitLabIdentity(
             repository=self.project_path,
             workflow_filepath=self.workflow_filepath,
-            environment=self.environment if self.environment else None,
+            environment=self.environment or None,
         )
 
     def stored_claims(self, claims: SignedClaims | None = None) -> dict:
-        claims_obj = claims if claims else {}
+        claims_obj = claims or SignedClaims({})
         return {"ref_path": claims_obj.get("ref_path"), "sha": claims_obj.get("sha")}
 
     def __str__(self) -> str:
@@ -316,6 +350,7 @@ class GitLabPublisherMixin:
                     self.__class__.project == self.project,
                     self.__class__.workflow_filepath == self.workflow_filepath,
                     self.__class__.environment == self.environment,
+                    self.__class__.issuer_url == self.issuer_url,
                 )
             )
         ).scalar()
@@ -355,7 +390,7 @@ class GitLabPublisherMixin:
             if organization
             else set()
         )
-        return [GITLAB_OIDC_ISSUER_URL] + sorted(issuer_urls)
+        return [GITLAB_OIDC_ISSUER_URL, *sorted(issuer_urls)]
 
 
 class GitLabPublisher(GitLabPublisherMixin, OIDCPublisher):
@@ -372,6 +407,41 @@ class GitLabPublisher(GitLabPublisherMixin, OIDCPublisher):
     )
 
     id: Mapped[UUID] = mapped_column(ForeignKey(OIDCPublisher.id), primary_key=True)
+    namespace_id: Mapped[str | None] = mapped_column(
+        comment="GitLab namespace ID, recorded from the first accepted token"
+    )
+
+    __optional_verifiable_claims__: dict[str, CheckClaimCallable[Any]] = {
+        **GitLabPublisherMixin.__optional_verifiable_claims__,
+        "namespace_id": _check_namespace_id,
+    }
+
+    # Pending publishers leave namespace_id unchecked. A publisher records it on
+    # first use and verifies it after that, to protect against resurrection
+    # attacks: https://github.com/pypi/warehouse/issues/15643
+    __unchecked_claims__ = GitLabPublisherMixin.__unchecked_claims__ - {"namespace_id"}
+
+    def verify_claims(
+        self, signed_claims: SignedClaims, publisher_service: OIDCPublisherService
+    ) -> bool:
+        super().verify_claims(signed_claims, publisher_service)
+        if any(
+            self.issuer_url not in self.get_available_issuer_urls(project.organization)
+            for project in self.projects
+        ):
+            raise InvalidPublisherError(
+                f"Issuer URL {self.issuer_url!r} is not enabled for this organization"
+            )
+        if not self.namespace_id:
+            self.namespace_id = signed_claims.get("namespace_id") or None
+        return True
+
+    @property
+    def admin_details(self) -> list[tuple[str, str]]:
+        details = super().admin_details
+        if self.namespace_id:
+            details.append(("Namespace ID", self.namespace_id))
+        return details
 
     def verify_url(self, url: str) -> bool:
         """

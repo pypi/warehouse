@@ -1,30 +1,65 @@
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import re
 
+from typing import TYPE_CHECKING
+
 from pyramid.httpexceptions import HTTPSeeOther
+from requests.exceptions import RequestException
 from sqlalchemy.sql import func
 
 from warehouse.accounts.services import IUserService
 from warehouse.events.tags import EventTag
+from warehouse.helpdesk.interfaces import IHelpDeskService
 from warehouse.packaging.interfaces import IDocsStorage
 from warehouse.packaging.models import (
     JournalEntry,
     LifecycleStatus,
     ProhibitedProjectName,
     Project,
+    Release,
 )
 from warehouse.tasks import task
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from pyramid.request import Request
 
 
 @task(bind=True, ignore_result=True, acks_late=True)
 def remove_documentation(task, request, project_name):
-    request.log.info("Removing documentation for %s", project_name)
+    request.log.info("Removing documentation", project_name=project_name)
     storage = request.find_service(IDocsStorage)
     try:
         storage.remove_by_prefix(f"{project_name}/")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         task.retry(exc=exc)
+
+
+@task(
+    bind=True,
+    ignore_result=True,
+    acks_late=True,
+    autoretry_for=(RequestException,),
+    retry_backoff=True,
+)
+def tag_helpscout_conversations(
+    task, request: Request, project_id: UUID, tag: str
+) -> None:
+    """
+    Add a tag to every Help Scout conversation linked to a Project's Observations.
+    """
+    project = request.db.get(Project, project_id)
+    if project is None:
+        return
+
+    helpdesk_service = request.find_service(IHelpDeskService)
+    for observation in project.observations:
+        if url := observation.additional.get("helpscout_conversation_url"):
+            helpdesk_service.add_tag(conversation_url=url, tag=tag)
 
 
 PROJECT_NAME_RE = re.compile(
@@ -38,16 +73,22 @@ def confirm_project(
     fail_route,
     field_name="confirm_project_name",
     error_message="Could not delete project",
+    **fail_route_params,
 ):
+    """
+    Require the user to retype a project's name to confirm a destructive action.
+
+    Raises ``HTTPSeeOther`` to ``fail_route`` when the confirmation is missing
+    or wrong. ``fail_route_params`` are the keyword arguments used to build that
+    redirect; they default to ``project_name`` for project-keyed routes, but an
+    observation-scoped route can pass ``observation_id`` instead.
+    """
+    fail_route_params = fail_route_params or {"project_name": project.normalized_name}
+
     confirm = request.POST.get(field_name, "").strip()
     if not confirm:
         request.session.flash("Confirm the request", queue="error")
-        raise HTTPSeeOther(
-            request.route_path(
-                fail_route,
-                project_name=project.normalized_name,
-            )
-        )
+        raise HTTPSeeOther(request.route_path(fail_route, **fail_route_params))
 
     project_name = project.name.strip()
     if confirm != project_name:
@@ -55,12 +96,62 @@ def confirm_project(
             f"{error_message} - {confirm!r} is not the same as {project_name!r}",
             queue="error",
         )
-        raise HTTPSeeOther(
-            request.route_path(
-                fail_route,
-                project_name=project.normalized_name,
-            )
-        )
+        raise HTTPSeeOther(request.route_path(fail_route, **fail_route_params))
+
+
+#: Acknowledgments the user must check to delete a project, named to match the
+#: ``delete_project_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_PROJECT_ACKNOWLEDGMENTS = (
+    "acknowledge_delete_releases",
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_name_release",
+    "acknowledge_no_reregister",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+#: Acknowledgments the user must check to delete a release, named to match the
+#: ``delete_release_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_RELEASE_ACKNOWLEDGMENTS = (
+    "acknowledge_delete_files",
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+#: Acknowledgments the user must check to delete a file, named to match the
+#: ``delete_file_acknowledgments()`` macro in ``manage/manage_base.html``.
+#: The functional tests assert the rendered form carries exactly these names.
+DELETE_FILE_ACKNOWLEDGMENTS = (
+    "acknowledge_install_break",
+    "acknowledge_no_reupload",
+    "acknowledge_irreversible",
+    "acknowledge_admins_cannot_undo",
+)
+
+
+def confirm_acknowledgments(
+    request,
+    fail_route,
+    field_names,
+    error_message,
+    **fail_route_params,
+):
+    """
+    Require the user to check every acknowledgment box to confirm a destructive
+    action.
+
+    Raises ``HTTPSeeOther`` to ``fail_route`` when any acknowledgment is absent
+    from the POST body. ``fail_route_params`` are the keyword arguments used to
+    build that redirect.
+    """
+    if not all(request.POST.get(field_name) for field_name in field_names):
+        request.session.flash(error_message, queue="error")
+        raise HTTPSeeOther(request.route_path(fail_route, **fail_route_params))
 
 
 def prohibit_and_remove_project(
@@ -127,6 +218,11 @@ def quarantine_project(project: Project, request, flash=True) -> None:
     for user in project.users:
         user.is_frozen = True
 
+    request.task(tag_helpscout_conversations).delay(
+        project.id,
+        "quarantined_via_admin" if request.user else "quarantined_via_auto",
+    )
+
     if flash:
         request.session.flash(
             f"Project {project.name} quarantined.\n"
@@ -164,6 +260,113 @@ def clear_project_quarantine(project: Project, request, flash=True) -> None:
         )
 
 
+def quarantine_release(release: Release, request, flash: bool = True) -> None:
+    """
+    Quarantine a single release. Reversible action.
+
+    Mirrors :func:`quarantine_project` but scoped to a specific release. The
+    parent project is unaffected so other releases remain installable.
+    """
+    user_service = request.find_service(IUserService)
+    actor = request.user or user_service.get_admin_user()
+
+    release.lifecycle_status = LifecycleStatus.QuarantineEnter
+    release.lifecycle_status_note = f"Quarantined by {actor.username}."
+
+    release.project.record_event(
+        tag=EventTag.Project.ReleaseQuarantineEnter,
+        request=request,
+        additional={
+            "submitted_by": actor.username,
+            "canonical_version": release.canonical_version,
+            "version": release.version,
+        },
+    )
+
+    request.db.add(
+        JournalEntry(
+            name=release.project.name,
+            version=release.version,
+            action="release quarantined",
+            submitted_by=actor,
+        )
+    )
+
+    request.task(tag_helpscout_conversations).delay(
+        release.project.id, "quarantined_release_via_admin"
+    )
+
+    if flash:
+        request.session.flash(
+            f"Release {release.version} of {release.project.name} quarantined.",
+            queue="success",
+        )
+
+
+def clear_release_quarantine(release: Release, request, flash: bool = True) -> None:
+    """
+    Remove a release from quarantine.
+    """
+    release.lifecycle_status = LifecycleStatus.QuarantineExit
+    release.lifecycle_status_note = f"Quarantine cleared by {request.user.username}."
+
+    release.project.record_event(
+        tag=EventTag.Project.ReleaseQuarantineExit,
+        request=request,
+        additional={
+            "submitted_by": request.user.username,
+            "canonical_version": release.canonical_version,
+            "version": release.version,
+        },
+    )
+
+    request.db.add(
+        JournalEntry(
+            name=release.project.name,
+            version=release.version,
+            action="release quarantine cleared",
+            submitted_by=request.user,
+        )
+    )
+
+    if flash:
+        request.session.flash(
+            f"Release {release.version} of {release.project.name} quarantine cleared.",
+            queue="success",
+        )
+
+
+def remove_release(release: Release, request: Request, *, reason: str) -> None:
+    """
+    Delete a single release.
+
+    Records a journal entry, emits the ``ReleaseRemove`` event, and deletes
+    the row. Mirrors :func:`remove_project`: contributor notifications are
+    the caller's choice, so a non-malware admin path can email owners while
+    a malware verdict stays silent.
+    """
+    request.db.add(
+        JournalEntry(
+            name=release.project.name,
+            action="remove release",
+            version=release.version,
+            submitted_by=request.user,
+        )
+    )
+
+    release.project.record_event(
+        tag=EventTag.Project.ReleaseRemove,
+        request=request,
+        additional={
+            "submitted_by": request.user.username,
+            "canonical_version": release.canonical_version,
+            "reason": reason,
+        },
+    )
+
+    request.db.delete(release)
+
+
 def remove_project(project, request, flash=True):
     # TODO: We don't actually delete files from the data store. We should add
     #       some kind of garbage collection at some point.
@@ -177,7 +380,6 @@ def remove_project(project, request, flash=True):
     )
 
     request.db.delete(project)
-    request.db.flush()  # flush db now so we can repeat if necessary
 
     if flash:
         request.session.flash(f"Deleted the project {project.name!r}", queue="success")

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 @charset "utf-8";
+@use "sass:color";
 
 // WAREHOUSE
 
@@ -21,7 +22,7 @@
 
 // SETTINGS LAYER: settings we use throughout the codebase
 @use "settings/breakpoints";
-@use "settings/colours";
+@use "settings/colors";
 @use "settings/fonts";
 @use "settings/grid";
 @use "settings/z-index";
@@ -32,6 +33,7 @@
 @use "resets/reset";
 
 // BASE LAYER: adds styles to anything without a class
+@use "base/layout";
 @use "base/images-figures";
 @use "base/forms";
 @use "base/lists";
@@ -39,7 +41,6 @@
 @use "base/typography" as typography2;
 
 // LAYOUT HELPERS LAYER: reusable layout helpers
-@use "layout-helpers/banner";
 @use "layout-helpers/columns";
 @use "layout-helpers/containers";
 @use "layout-helpers/floats";
@@ -52,17 +53,21 @@
 @use "blocks/accordion";
 @use "blocks/admin-include";
 @use "blocks/applied-filters";
+@use "blocks/attestation";
+@use "blocks/attestations-viewer";
 @use "blocks/author-profile";
 @use "blocks/badge";
+@use "blocks/banner";
 @use "blocks/breadcrumbs";
 @use "blocks/button";
 @use "blocks/button-group";
 @use "blocks/callout-block";
 @use "blocks/centered-heading";
+@use "blocks/checkbox-list";
 @use "blocks/checkbox-tree";
-/*rtl:begin:ignore*/
+/* rtl:begin:ignore */
 @use "blocks/code-block";
-/*rtl:end:ignore*/
+/* rtl:end:ignore */
 @use "blocks/copy-tooltip";
 @use "blocks/dark-overlay";
 @use "blocks/dropdown";
@@ -76,53 +81,51 @@
 @use "blocks/heading-wsubtitle";
 @use "blocks/homepage-banner";
 @use "blocks/hooray-list";
-@use "blocks/horizontal-menu";
 @use "blocks/horizontal-section";
-@use "blocks/language-switcher";
+@use "blocks/horizontal-tabs";
 @use "blocks/large-input";
 @use "blocks/lede-paragraph";
+@use "blocks/legal-footer";
 @use "blocks/mobile-search-bar";
 @use "blocks/modal";
 @use "blocks/notification-bar";
 @use "blocks/org-roles";
-/*rtl:begin:ignore*/
+/* rtl:begin:ignore */
 @use "blocks/organization-snippet";
-@use "blocks/package-description";
-@use "blocks/package-header";
 @use "blocks/package-snippet";
-/*rtl:end:ignore*/
+/* rtl:end:ignore */
 @use "blocks/password-strength";
-/*rtl:begin:ignore*/
+/* rtl:begin:ignore */
 @use "blocks/project-description";
-/*rtl:end:ignore*/
-@use "blocks/files";
+@use "blocks/project-header";
+@use "blocks/project-status";
+@use "blocks/project-tabs";
+@use "blocks/provenance-bar";
+@use "blocks/provenance-diff";
+/* rtl:end:ignore */
 @use "blocks/radio-toggle-form";
 @use "blocks/release";
 @use "blocks/release-timeline";
 @use "blocks/search-form";
+@use "blocks/sidebar-links";
 @use "blocks/sidebar-section";
 @use "blocks/site-header";
+@use "blocks/site-menu";
 @use "blocks/skip-to-content";
 @use "blocks/sponsor-grid";
 @use "blocks/sponsor-packages";
 @use "blocks/sponsors";
 @use "blocks/sponsorship-benefits";
 @use "blocks/sponsorship-intro";
-/*rtl:begin:ignore*/
-@use "blocks/status-badge";
-/*rtl:end:ignore*/
 @use "blocks/statistics-bar";
 @use "blocks/table";
-/*rtl:begin:ignore*/
+/* rtl:begin:ignore */
 @use "blocks/team-snippet";
-/*rtl:end:ignore*/
+/* rtl:end:ignore */
 @use "blocks/totp-form";
 @use "blocks/twofa-login";
-@use "blocks/horizontal-tabs";
 @use "blocks/vertical-tabs";
-@use "blocks/verified";
 @use "blocks/viewport-section";
-@use "blocks/copyable";
 
 // TRUMPS LAYER: Overwrites everything else
 
@@ -159,11 +162,46 @@
   }
 }
 
+// TITLES
+// Adjust size of h1s on standalone pages
+.page-title {
+  @include typography.h1-title;
+
+  overflow-wrap: break-word;
+}
+
+// Resolve conflict between .page-title and .heading-wsubtitle
+.page-title--wsubtitle {
+  padding-bottom: 5px;
+}
+
+// Add extra padding to subtitles
+.sub-title {
+  padding-bottom: 25px;
+}
+
+
 // COLORS
 // Make text or icons red to draw attention
 .danger {
-  color: colours.$danger-color;
+  color: colors.$danger-color;
 }
+
+// Make text or icons blue to match the primary brand color
+.primary {
+  color: colors.$primary-color;
+}
+
+// Make text or icons orange to draw attention
+.warning {
+  color: colors.$warning-color;
+}
+
+// Make text or icons grey to de-emphasize
+.muted {
+  color: color.mix(colors.$light-grey, colors.$mid-grey, 50%);
+}
+
 
 // ALIGNMENT, PADDING & MARGINS
 // Make inline elements centered
@@ -216,6 +254,11 @@
   margin-bottom: grid.$half-spacing-unit;
 }
 
+// Add even larger margin to the bottom of elements
+.margin-bottom--xlarge {
+  margin-bottom: grid.$spacing-unit;
+}
+
 // Add small margin to the left of elements
 .margin-left {
   margin-left: grid.$quarter-spacing-unit;
@@ -245,22 +288,6 @@
   }
 }
 
-// TITLES
-// Adjust size of h1s on standalone pages
-.page-title {
-  @include typography.h1-title;
-}
-
-// Resolve conflict between .page-title and .heading-wsubtitle
-.page-title--wsubtitle {
-  padding-bottom: 5px;
-}
-
-// Add extra padding to subtitles
-.sub-title {
-  padding-bottom: 25px;
-}
-
 // VISIBILITY
 .hidden,
 .confirm-form {
@@ -282,6 +309,10 @@
   .hide-below-desktop {
     display: none;
   }
+
+  .show-below-desktop {
+    display: block;
+  }
 }
 
 // Tablet specific visibility
@@ -296,7 +327,7 @@
 }
 
 // RTL SUPPORT. See https://rtlcss.com/
-/*rtl:begin:ignore*/
+/* rtl:begin:ignore */
 // fix padding on split layouts
 html[dir="rtl"] .package-snippet .split-layout > :first-child,
 html[dir="rtl"] .package-description.split-layout > :first-child {
@@ -321,7 +352,7 @@ time {
 .form-errors {
   text-align: left;
 }
-/*rtl:end:ignore*/
+/* rtl:end:ignore */
 
 // ACCESSIBILITY
 
@@ -336,7 +367,7 @@ time {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   border: 0;
 }
 

@@ -18,10 +18,11 @@ directions on the [security page](../security/index.md).
 
 ## Code
 
-When in doubt, refer to [the Black Code Style](https://github.com/psf/black#the-black-code-style) for Python code formatting. You
-can reformat your code according to this code style by running `make reformat`
-against it. You can check if your code meets all our automated requirements by
-running `make lint` against it.
+When in doubt, refer to [the Black Code Style](https://github.com/psf/black#the-black-code-style)
+with the [known ruff deviations](https://docs.astral.sh/ruff/formatter/#style-guide) for
+Python code formatting. You can reformat your code according to this code style by
+running `make reformat` against it. You can check if your code meets all our automated
+requirements by running `make lint` against it.
 
 [Write comments as complete sentences.](https://nedbatchelder.com/blog/201401/comments_should_be_sentences.html)
 
@@ -50,9 +51,9 @@ To ensure it builds and passes documentation style checks you can run
 
 ## Translations
 
-When making changes to files with strings marked for translation, it's
-necessary to update references to these files any time source strings are change, or the
-line numbers of the source strings in the source files. This can be done by running `make translations`.
+Mark user-facing strings for translation as you write them. You don't
+need to regenerate `warehouse/locale/messages.pot`; after your change merges,
+CI proposes the update in a bot pull request.
 
 For instructions on how to mark strings and views for translation,
 see the [translations](../translations.md) docs.

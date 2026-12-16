@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import datetime
+import datetime as dt
 
 import factory
 import faker
@@ -12,14 +12,17 @@ from warehouse.accounts.models import (
     OAuthAccountAssociation,
     ProhibitedEmailDomain,
     ProhibitedUserName,
+    RecoveryCode,
     TermsOfServiceEngagement,
     User,
     UserTermsOfServiceEngagement,
     UserUniqueLogin,
+    WebAuthn,
 )
 
 from .base import WarehouseFactory
 from .ip_addresses import IpAddressFactory
+from .observations import ObserverFactory
 
 fake = faker.Faker()
 
@@ -67,15 +70,17 @@ class UserFactory(WarehouseFactory):
     )
     is_active = True
     is_superuser = False
+    is_security = False
     is_moderator = False
+    is_org_application_reviewer = False
     is_psf_staff = False
     date_joined = factory.Faker(
         "date_time_between_dates",
-        datetime_start=datetime.datetime(2005, 1, 1),
-        datetime_end=datetime.datetime(2010, 1, 1),
+        datetime_start=dt.datetime(2005, 1, 1),
+        datetime_end=dt.datetime(2010, 1, 1),
     )
     last_login = factory.Faker(
-        "date_time_between_dates", datetime_start=datetime.datetime(2011, 1, 1)
+        "date_time_between_dates", datetime_start=dt.datetime(2011, 1, 1)
     )
     totp_secret = factory.Faker("binary", length=20)
 
@@ -95,8 +100,8 @@ class UserTermsOfServiceEngagementFactory(WarehouseFactory):
     engagement = TermsOfServiceEngagement.Agreed
     created = factory.Faker(
         "date_time_between_dates",
-        datetime_start=datetime.datetime(2025, 1, 1),
-        datetime_end=datetime.datetime(2025, 2, 19),
+        datetime_start=dt.datetime(2025, 1, 1),
+        datetime_end=dt.datetime(2025, 2, 19),
     )
 
 
@@ -151,4 +156,35 @@ class OAuthAccountAssociationFactory(WarehouseFactory):
     service = "github"
     external_user_id = factory.Sequence(lambda n: f"{n}")
     external_username = factory.Faker("user_name")
-    metadata_ = {}
+    metadata_: dict = {}
+
+
+class WebAuthnFactory(WarehouseFactory):
+    class Meta:
+        model = WebAuthn
+
+    user = factory.SubFactory(UserFactory)
+    label = factory.Faker("word")
+    credential_id = factory.Faker("uuid4")
+    public_key = factory.Faker("uuid4")
+    sign_count = 0
+
+
+class RecoveryCodeFactory(WarehouseFactory):
+    class Meta:
+        model = RecoveryCode
+
+    user = factory.SubFactory(UserFactory)
+    code = factory.Faker("sha256")
+    generated = factory.Faker("date_time_between", start_date="-1y", tzinfo=None)
+
+
+class UserObservationFactory(WarehouseFactory):
+    class Meta:
+        model = User.Observation
+
+    related = factory.SubFactory(UserFactory)
+    related_name = factory.LazyAttribute(lambda o: repr(o.related))
+    observer = factory.SubFactory(ObserverFactory)
+    payload = factory.Faker("json")
+    summary = factory.Faker("paragraph")

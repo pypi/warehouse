@@ -1,17 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import pretend
+import types
+
 import pytest
 
 from zope.interface.verify import verifyClass
 
 from warehouse.accounts.models import User
+from warehouse.constants import RateLimitPeriod
 from warehouse.events.tags import EventTag
+from warehouse.observations.models import ObservationKind
+from warehouse.oidc.models import PendingGitHubPublisher
 from warehouse.organizations import services
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
     Organization,
     OrganizationApplicationStatus,
+    OrganizationDeactivationNotice,
+    OrganizationDeactivationSchedule,
     OrganizationInvitation,
     OrganizationNameCatalog,
     OrganizationProject,
@@ -28,8 +34,12 @@ from warehouse.organizations.models import (
 )
 from warehouse.subscriptions.models import StripeSubscription
 
+from ...common.db.accounts import EmailFactory
+from ...common.db.oidc import PendingGitHubPublisherFactory
 from ...common.db.organizations import (
     OrganizationApplicationFactory,
+    OrganizationDeactivationNoticeFactory,
+    OrganizationDeactivationScheduleFactory,
     OrganizationFactory,
     OrganizationInvitationFactory,
     OrganizationProjectFactory,
@@ -45,24 +55,20 @@ from ...common.db.packaging import ProjectFactory
 from ...common.db.subscriptions import StripeCustomerFactory, StripeSubscriptionFactory
 
 
-def test_database_organizations_factory():
-    db = pretend.stub()
-    context = pretend.stub()
-    request = pretend.stub(db=db)
-
-    service = services.database_organization_factory(context, request)
-    assert service.db is db
+def test_database_organizations_factory(mocker):
+    request = types.SimpleNamespace(db=mocker.sentinel.db)
+    service = services.database_organization_factory(None, request)
+    assert service.db is mocker.sentinel.db
 
 
 class TestDatabaseOrganizationService:
     def test_verify_service(self):
         assert verifyClass(IOrganizationService, services.DatabaseOrganizationService)
 
-    def test_service_creation(self):
-        session = pretend.stub()
-        service = services.DatabaseOrganizationService(session)
+    def test_service_creation(self, mocker):
+        service = services.DatabaseOrganizationService(mocker.sentinel.session)
 
-        assert service.db is session
+        assert service.db is mocker.sentinel.session
 
     def test_get_organization(self, organization_service):
         organization = OrganizationFactory.create()
@@ -105,18 +111,18 @@ class TestDatabaseOrganizationService:
         ) == [app]
 
     def test_approve_organization_application(
-        self, db_request, organization_service, monkeypatch
+        self, db_request, organization_service, mocker
     ):
-        send_email = pretend.call_recorder(lambda *a, **kw: None)
-        monkeypatch.setattr(
-            services, "send_new_organization_approved_email", send_email
+        send_approved = mocker.patch.object(
+            services, "send_new_organization_approved_email"
         )
-        monkeypatch.setattr(
-            services, "send_new_organization_declined_email", send_email
+        send_declined = mocker.patch.object(
+            services, "send_new_organization_declined_email"
         )
 
         admin = UserFactory(username="admin", is_superuser=True)
         db_request.user = admin
+        db_request.params["message"] = "Approved, you were first"
 
         organization_application = OrganizationApplicationFactory.create()
         competing_organization_application = OrganizationApplicationFactory.create(
@@ -184,20 +190,20 @@ class TestDatabaseOrganizationService:
         )
         assert competing_organization_application.organization is None
 
-        assert send_email.calls == [
-            pretend.call(
-                db_request,
-                organization_application.submitted_by,
-                organization_name=organization.name,
-                message="",
-            ),
-            pretend.call(
-                db_request,
-                competing_organization_application.submitted_by,
-                organization_name=competing_organization_application.name,
-                message="",
-            ),
-        ]
+        send_approved.assert_called_once_with(
+            db_request,
+            (organization_application.submitted_by, None),
+            organization_name=organization.name,
+            organization_type=organization.orgtype,
+            message="Approved, you were first",
+        )
+        # The approval message must not leak into competitors' decline emails.
+        send_declined.assert_called_once_with(
+            db_request,
+            (competing_organization_application.submitted_by, None),
+            organization_name=competing_organization_application.name,
+            message="",
+        )
 
         catalog_entry = (
             db_request.db.query(OrganizationNameCatalog)
@@ -240,6 +246,73 @@ class TestDatabaseOrganizationService:
             "redact_ip": True,
         }
 
+    @pytest.mark.parametrize(
+        ("competing_status", "expected_status"),
+        [
+            (
+                OrganizationApplicationStatus.Deferred,
+                OrganizationApplicationStatus.Declined,
+            ),
+            (
+                OrganizationApplicationStatus.MoreInformationNeeded,
+                OrganizationApplicationStatus.MoreInformationNeeded,
+            ),
+        ],
+    )
+    def test_approve_organization_application_competing_status(
+        self,
+        db_request,
+        organization_service,
+        mocker,
+        competing_status,
+        expected_status,
+    ):
+        mocker.patch.object(services, "send_new_organization_approved_email")
+        mocker.patch.object(services, "send_new_organization_declined_email")
+        db_request.user = UserFactory(username="admin", is_superuser=True)
+        organization_application = OrganizationApplicationFactory.create()
+        competing_organization_application = OrganizationApplicationFactory.create(
+            name=organization_application.name, status=competing_status
+        )
+
+        organization_service.approve_organization_application(
+            organization_application.id, db_request
+        )
+
+        assert competing_organization_application.status == expected_status
+
+    @pytest.mark.parametrize(
+        "competing_status",
+        [
+            OrganizationApplicationStatus.Submitted,
+            OrganizationApplicationStatus.Deferred,
+        ],
+    )
+    def test_approve_organization_application_same_submitter_not_emailed(
+        self, db_request, organization_service, mocker, competing_status
+    ):
+        send_approved = mocker.patch.object(
+            services, "send_new_organization_approved_email"
+        )
+        send_declined = mocker.patch.object(
+            services, "send_new_organization_declined_email"
+        )
+        db_request.user = UserFactory(username="admin", is_superuser=True)
+        organization_application = OrganizationApplicationFactory.create()
+        own_application = OrganizationApplicationFactory.create(
+            name=organization_application.name,
+            submitted_by=organization_application.submitted_by,
+            status=competing_status,
+        )
+
+        organization_service.approve_organization_application(
+            organization_application.id, db_request
+        )
+
+        assert own_application.status == OrganizationApplicationStatus.Declined
+        send_approved.assert_called_once()
+        send_declined.assert_not_called()
+
     def test_defer_organization_application(self, db_request, organization_service):
         admin = UserFactory(username="admin", is_superuser=True)
         db_request.user = admin
@@ -252,11 +325,10 @@ class TestDatabaseOrganizationService:
         assert organization_application.status == OrganizationApplicationStatus.Deferred
 
     def test_request_more_information_organization_application(
-        self, db_request, organization_service, monkeypatch
+        self, db_request, organization_service, mocker
     ):
-        send_email = pretend.call_recorder(lambda *a, **kw: None)
-        monkeypatch.setattr(
-            services, "send_new_organization_moreinformationneeded_email", send_email
+        send_email = mocker.patch.object(
+            services, "send_new_organization_moreinformationneeded_email"
         )
 
         admin = UserFactory(username="admin", is_superuser=True)
@@ -264,6 +336,10 @@ class TestDatabaseOrganizationService:
         db_request.params["message"] = "some message"
 
         organization_application = OrganizationApplicationFactory.create()
+        # An unverified primary falls back to the applicant's verified address.
+        applicant = organization_application.submitted_by
+        EmailFactory.create(user=applicant, verified=False)
+        fallback = EmailFactory.create(user=applicant, verified=True, primary=False)
         organization_service.request_more_information(
             organization_application.id, db_request
         )
@@ -273,42 +349,73 @@ class TestDatabaseOrganizationService:
             organization_application.status
             == OrganizationApplicationStatus.MoreInformationNeeded
         )
-        assert send_email.calls == [
-            pretend.call(
-                db_request,
-                organization_application.submitted_by,
-                organization_name=organization_application.name,
-                organization_application_id=organization_application.id,
-                message="some message",
-            ),
-        ]
+        send_email.assert_called_once_with(
+            db_request,
+            (applicant, fallback),
+            organization_name=organization_application.name,
+            organization_application_id=organization_application.id,
+            message="some message",
+        )
 
     def test_request_more_information_organization_application_no_message(
-        self, db_request, organization_service, monkeypatch
+        self, db_request, organization_service, mocker
     ):
-        send_email = pretend.call_recorder(lambda *a, **kw: None)
-        monkeypatch.setattr(
-            services, "send_new_organization_moreinformationneeded_email", send_email
+        send_email = mocker.patch.object(
+            services, "send_new_organization_moreinformationneeded_email"
         )
 
         admin = UserFactory(username="admin", is_superuser=True)
         db_request.user = admin
 
         organization_application = OrganizationApplicationFactory.create()
-        with pytest.raises(ValueError):  # noqa
+        with pytest.raises(ValueError):  # noqa: PT011
             organization_service.request_more_information(
                 organization_application.id, db_request
             )
 
         assert len(organization_application.observations) == 0
-        assert send_email.calls == []
+        send_email.assert_not_called()
+        assert (
+            organization_application.status == OrganizationApplicationStatus.Submitted
+        )
+
+    def test_add_organization_application_note(self, db_request, organization_service):
+        admin = UserFactory(username="admin", is_superuser=True)
+        db_request.user = admin
+        db_request.params["message"] = "some note"
+
+        organization_application = OrganizationApplicationFactory.create()
+        organization_service.add_organization_application_note(
+            organization_application.id, db_request
+        )
+
+        assert len(organization_application.observations) == 1
+        observation = organization_application.observations[0]
+        assert observation.kind == ObservationKind.AdminNote.value[0]
+        assert observation.payload == {"message": "some note"}
+        assert (
+            organization_application.status == OrganizationApplicationStatus.Submitted
+        )
+
+    def test_add_organization_application_note_no_message(
+        self, db_request, organization_service
+    ):
+        admin = UserFactory(username="admin", is_superuser=True)
+        db_request.user = admin
+
+        organization_application = OrganizationApplicationFactory.create()
+        with pytest.raises(ValueError):  # noqa: PT011
+            organization_service.add_organization_application_note(
+                organization_application.id, db_request
+            )
+
+        assert len(organization_application.observations) == 0
 
     def test_decline_organization_application(
-        self, db_request, organization_service, monkeypatch
+        self, db_request, organization_service, mocker
     ):
-        send_email = pretend.call_recorder(lambda *a, **kw: None)
-        monkeypatch.setattr(
-            services, "send_new_organization_declined_email", send_email
+        send_email = mocker.patch.object(
+            services, "send_new_organization_declined_email"
         )
 
         admin = UserFactory(username="admin", is_superuser=True)
@@ -320,14 +427,12 @@ class TestDatabaseOrganizationService:
         )
 
         assert organization_application.status == OrganizationApplicationStatus.Declined
-        assert send_email.calls == [
-            pretend.call(
-                db_request,
-                organization_application.submitted_by,
-                organization_name=organization_application.name,
-                message="",
-            ),
-        ]
+        send_email.assert_called_once_with(
+            db_request,
+            (organization_application.submitted_by, None),
+            organization_name=organization_application.name,
+            message="",
+        )
 
     def test_find_organizationid(self, organization_service):
         organization = OrganizationFactory.create()
@@ -436,10 +541,77 @@ class TestDatabaseOrganizationService:
         assert added_role.user_id == user.id
         assert added_role.organization_id == organization.id
 
-    def test_delete_organization_role(self, organization_service, user_service):
+    @pytest.mark.parametrize(
+        ("initial_role", "new_role"),
+        [
+            (OrganizationRoleType.Owner, OrganizationRoleType.Manager),
+            (OrganizationRoleType.Member, OrganizationRoleType.Owner),
+        ],
+    )
+    def test_update_organization_role(
+        self, db_request, organization_service, initial_role, new_role
+    ):
+        db_request.user = UserFactory.create()
+        user = UserFactory.create()
+        organization = OrganizationFactory.create()
+        organization_role = OrganizationRoleFactory.create(
+            organization=organization,
+            user=user,
+            role_name=initial_role,
+        )
+        org_publisher = PendingGitHubPublisherFactory.create(
+            organization_id=organization.id,
+            added_by=user,
+        )
+        personal_publisher = PendingGitHubPublisherFactory.create(
+            organization_id=None,
+            added_by=user,
+        )
+
+        updated_role = organization_service.update_organization_role(
+            organization_role.id, new_role, db_request
+        )
+
+        assert updated_role.role_name == new_role
+        if new_role == OrganizationRoleType.Owner:
+            assert set(organization_service.db.query(PendingGitHubPublisher).all()) == {
+                org_publisher,
+                personal_publisher,
+            }
+            assert organization.events.all() == []
+            assert user.events.all() == []
+        else:
+            assert organization_service.db.query(PendingGitHubPublisher).all() == [
+                personal_publisher
+            ]
+            org_event = organization.events.one()
+            assert org_event.tag == EventTag.Organization.PendingOIDCPublisherRemoved
+            assert org_event.additional == {
+                "organization_name": organization.name,
+                "project": org_publisher.project_name,
+                "publisher": org_publisher.publisher_name,
+                "id": str(org_publisher.id),
+                "specifier": str(org_publisher),
+                "url": org_publisher.publisher_url(),
+                "submitted_by": db_request.user.username,
+            }
+            user_event = user.events.one()
+            assert user_event.tag == EventTag.Account.PendingOIDCPublisherRemoved
+            assert user_event.additional == {
+                "project": org_publisher.project_name,
+                "publisher": org_publisher.publisher_name,
+                "id": str(org_publisher.id),
+                "specifier": str(org_publisher),
+                "url": org_publisher.publisher_url(),
+                "submitted_by": db_request.user.username,
+            }
+
+    def test_delete_organization_role(
+        self, db_request, organization_service, user_service
+    ):
         organization_role = OrganizationRoleFactory.create()
 
-        organization_service.delete_organization_role(organization_role.id)
+        organization_service.delete_organization_role(organization_role.id, db_request)
 
         assert (
             organization_service.get_organization_role_by_user(
@@ -450,7 +622,7 @@ class TestDatabaseOrganizationService:
         )
 
     def test_delete_organization_role_deletes_team_roles(
-        self, organization_service, user_service
+        self, db_request, organization_service, user_service
     ):
         user = UserFactory.create()
         organization = OrganizationFactory.create()
@@ -460,7 +632,7 @@ class TestDatabaseOrganizationService:
         team = TeamFactory.create(organization=organization)
         TeamRoleFactory.create(team=team, user=user)
 
-        organization_service.delete_organization_role(organization_role.id)
+        organization_service.delete_organization_role(organization_role.id, db_request)
 
         assert (
             organization_service.get_organization_role_by_user(
@@ -477,6 +649,53 @@ class TestDatabaseOrganizationService:
             )
             == []
         )
+
+    def test_delete_organization_role_deletes_pending_oidc_publishers(
+        self, db_request, organization_service
+    ):
+        db_request.user = UserFactory.create()
+        user = UserFactory.create()
+        organization = OrganizationFactory.create()
+        organization_role = OrganizationRoleFactory.create(
+            organization=organization,
+            user=user,
+            role_name=OrganizationRoleType.Owner,
+        )
+        org_publisher = PendingGitHubPublisherFactory.create(
+            organization_id=organization.id,
+            added_by=user,
+        )
+        personal_publisher = PendingGitHubPublisherFactory.create(
+            organization_id=None,
+            added_by=user,
+        )
+
+        organization_service.delete_organization_role(organization_role.id, db_request)
+
+        assert organization_service.db.query(PendingGitHubPublisher).all() == [
+            personal_publisher
+        ]
+        org_event = organization.events.one()
+        assert org_event.tag == EventTag.Organization.PendingOIDCPublisherRemoved
+        assert org_event.additional == {
+            "organization_name": organization.name,
+            "project": org_publisher.project_name,
+            "publisher": org_publisher.publisher_name,
+            "id": str(org_publisher.id),
+            "specifier": str(org_publisher),
+            "url": org_publisher.publisher_url(),
+            "submitted_by": db_request.user.username,
+        }
+        user_event = user.events.one()
+        assert user_event.tag == EventTag.Account.PendingOIDCPublisherRemoved
+        assert user_event.additional == {
+            "project": org_publisher.project_name,
+            "publisher": org_publisher.publisher_name,
+            "id": str(org_publisher.id),
+            "specifier": str(org_publisher),
+            "url": org_publisher.publisher_url(),
+            "submitted_by": db_request.user.username,
+        }
 
     def test_get_organization_invite(self, organization_service):
         organization_invite = OrganizationInvitationFactory.create()
@@ -646,6 +865,21 @@ class TestDatabaseOrganizationService:
         )
         assert organization_service.get_organization(organization.id) is None
 
+    def test_delete_organization_with_deactivation_schedule(
+        self, organization_service, db_request
+    ):
+        schedule = OrganizationDeactivationScheduleFactory.create()
+        organization = schedule.organization
+        OrganizationDeactivationNoticeFactory.create(organization=organization)
+        assert organization.deactivation_schedule is schedule
+
+        organization_service.delete_organization(organization.id)
+        db_request.db.flush()
+
+        assert organization_service.get_organization(organization.id) is None
+        assert not db_request.db.query(OrganizationDeactivationSchedule).count()
+        assert not db_request.db.query(OrganizationDeactivationNotice).count()
+
     def test_rename_organization(self, organization_service, db_request):
         organization = OrganizationFactory.create()
 
@@ -759,6 +993,46 @@ class TestDatabaseOrganizationService:
             organization_service.get_organization_project(organization.id, project.id)
             == organization_project
         )
+
+    def test_set_project_create_ratelimit(self, organization_service, db_request):
+        organization = OrganizationFactory.create()
+        db_request.user = UserFactory.create()
+
+        limit = organization_service.set_project_create_ratelimit(
+            organization.id, db_request, 25, RateLimitPeriod.Day
+        )
+
+        assert limit == "25 per day"
+        assert organization.project_create_ratelimit_count == 25
+        assert organization.project_create_ratelimit_period is RateLimitPeriod.Day
+        event = organization.events.one()
+        assert event.tag == "organization:project_create_ratelimit:change"
+        assert event.additional == {
+            "organization_name": organization.name,
+            "old_project_create_ratelimit_string": None,
+            "new_project_create_ratelimit_string": "25 per day",
+            "actor": db_request.user.username,
+        }
+
+    def test_set_project_create_ratelimit_clears_override(
+        self, organization_service, db_request
+    ):
+        """A None count clears the override and records what it replaced."""
+        organization = OrganizationFactory.create(
+            project_create_ratelimit_count=25,
+            project_create_ratelimit_period=RateLimitPeriod.Day,
+        )
+        db_request.user = UserFactory.create()
+
+        limit = organization_service.set_project_create_ratelimit(
+            organization.id, db_request, None, RateLimitPeriod.Hour
+        )
+
+        assert limit is None
+        assert organization.project_create_ratelimit_string is None
+        event = organization.events.one()
+        assert event.additional["old_project_create_ratelimit_string"] == "25 per day"
+        assert event.additional["new_project_create_ratelimit_string"] is None
 
     def test_add_organization_project(self, organization_service, db_request):
         organization = OrganizationFactory.create()
@@ -949,7 +1223,7 @@ class TestDatabaseOrganizationService:
             name=team.name,
             organization_id=team.organization.id,
         )
-        organization_service.db.flush()
+        assert new_team.organization == team.organization
         team_from_db = organization_service.get_team(new_team.id)
 
         assert team_from_db.name == team.name
@@ -1014,7 +1288,9 @@ class TestDatabaseOrganizationService:
         team = TeamFactory.create()
         user = UserFactory.create()
 
-        organization_service.add_team_role(team.id, user.id, "Member")
+        role = organization_service.add_team_role(team.id, user.id, "Member")
+        assert role.user == user
+        assert role.team == team
         assert (
             db_request.db.query(TeamRole)
             .filter(

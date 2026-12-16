@@ -75,7 +75,7 @@ to learn more about the audit and its findings.
 I hope you enjoy the series!
 
 In preparation for the audit, I created [system architecture diagrams
-for the PyPI infrastructure](https://warehouse.pypa.io/architecture.html),
+for the PyPI infrastructure](https://dev.pypi.org/architecture/),
 which were used as part of the audit to help inform auditors on where to focus.
 During the audit, I met with the auditors weekly to learn about any findings,
 and work to prioritize and resolve them.
@@ -243,7 +243,7 @@ with the added benefit of making it easier for others to contribute.
 As well as "routine" work - handling inbound reports, analysis, and response.
 
 I also attended some conferences, round tables, and meetings, including
-Fastly Altitude 2023, AWS re:Invent 2023, PyCon US 2024, and AWS re:Inforce 2024,
+Fastly Altitude 2023, AWS re:Invent 2023, PyCon US 2024, and AWS re:Inforce 2024, <!-- codespell:ignore -->
 amongst some.
 I've also been getting more involved with the
 [OpenSSF](https://openssf.org/)

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import base64
-import datetime
+import datetime as dt
 import textwrap
+import types
 
-import pretend
 import pytest
 
 from cryptography import x509
@@ -44,7 +44,7 @@ def sns_publickey(sns_privatekey):
 
 @pytest.fixture(scope="module")
 def sns_certificate(sns_privatekey, sns_publickey):
-    one_day = datetime.timedelta(1, 0, 0)
+    one_day = dt.timedelta(1, 0, 0)
 
     private_key = load_pem_private_key(sns_privatekey, password=None)
     public_key = load_pem_public_key(sns_publickey)
@@ -56,8 +56,8 @@ def sns_certificate(sns_privatekey, sns_publickey):
     builder = builder.issuer_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "sns.amazonaws.com")])
     )
-    builder = builder.not_valid_before(datetime.datetime.today() - one_day)
-    builder = builder.not_valid_after(datetime.datetime.today() + one_day)
+    builder = builder.not_valid_before(dt.datetime.today() - one_day)
+    builder = builder.not_valid_after(dt.datetime.today() + one_day)
     builder = builder.serial_number(x509.random_serial_number())
     builder = builder.public_key(public_key)
     builder = builder.add_extension(
@@ -117,9 +117,7 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "This is My Topic",
                 },
@@ -149,10 +147,9 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        (
-                            datetime.datetime.now(datetime.UTC)
-                            - datetime.timedelta(days=1)
-                        ).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+                        (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).strftime(
+                            "%Y-%m-%dT%H:%M:%S.%fZ"
+                        )
                     ),
                     "TopicArn": "This is My Topic",
                 },
@@ -168,9 +165,7 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "This topic I got but didn't expect",
                 },
@@ -179,8 +174,10 @@ class TestMessageVerifier:
         ],
     )
     def test_invalid(self, sns_certificate, sns_privatekey, topics, data, error):
-        response = pretend.stub(raise_for_status=lambda: None, content=sns_certificate)
-        session = pretend.stub(get=lambda url: response)
+        response = types.SimpleNamespace(
+            raise_for_status=lambda: None, content=sns_certificate
+        )
+        session = types.SimpleNamespace(get=lambda url: response)
         verifier = MessageVerifier(topics=topics, session=session)
 
         if data.get("Signature") is VALID_SIGNATURE:
@@ -207,9 +204,7 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "valid topic",
                 },
@@ -223,9 +218,7 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "another valid topic",
                 },
@@ -240,9 +233,7 @@ class TestMessageVerifier:
                     "Message": "This is My Message",
                     "MessageId": "1",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "valid topic",
                 },
@@ -258,9 +249,7 @@ class TestMessageVerifier:
                     "SubscribeURL": "https://example.com/subscribe",
                     "Token": "1234",
                     "Timestamp": (
-                        datetime.datetime.now(datetime.UTC).strftime(
-                            "%Y-%m-%dT%H:%M:%S.%fZ"
-                        )
+                        dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                     ),
                     "TopicArn": "valid topic",
                 },
@@ -268,8 +257,10 @@ class TestMessageVerifier:
         ],
     )
     def test_valid(self, sns_certificate, sns_privatekey, topics, data):
-        response = pretend.stub(raise_for_status=lambda: None, content=sns_certificate)
-        session = pretend.stub(get=lambda url: response)
+        response = types.SimpleNamespace(
+            raise_for_status=lambda: None, content=sns_certificate
+        )
+        session = types.SimpleNamespace(get=lambda url: response)
         verifier = MessageVerifier(topics=topics, session=session)
 
         private_key = load_pem_private_key(sns_privatekey, password=None)
@@ -359,10 +350,10 @@ class TestMessageVerifier:
             ),
         ],
     )
-    def test_signature_data(self, data, expected):
+    def test_signature_data(self, data, expected, mocker):
         # We have this method tested specifically, because the above tests
         # don't actually test if this method is functioning correctly,
         # since it uses it for the input and the expected.
-        verifier = MessageVerifier(topics=[], session=pretend.stub())
+        verifier = MessageVerifier(topics=[], session=mocker.sentinel.session)
         expected = textwrap.dedent(expected).lstrip().encode("utf8")
         assert verifier._get_data_to_sign(data) == expected

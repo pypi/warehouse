@@ -12,8 +12,8 @@ This login attempt was made from:
 - User agent: {{ user_agent }}
 
 In the future, you can automatically trust new devices without needing email
-verification by using a security device or passkey as your 2FA method. See
-{{ request.help_url(_anchor='utfkey') }} for more details.
+verification by using a security device as your 2FA method. See
+{{ request.user_docs_url('/your-account/two-factor-authentication/', anchor='security-device-webauthn') }} for more details.
 
 If you did not initiate this login, you can email admin@pypi.org to
 communicate with the PyPI administrators.
