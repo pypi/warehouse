@@ -439,7 +439,7 @@ class TestFileValidation:
         # This should fail
         assert legacy._is_valid_dist_file(fake_tar, "sdist", NullMetrics()) == (
             False,
-            None,
+            "Unable to read gzip-compressed tar archive",
         )
 
     def test_bails_with_tarfile_that_raises_zlib_error(self, tmpdir):
@@ -472,7 +472,7 @@ class TestFileValidation:
 
         assert legacy._is_valid_dist_file(fake_tar, "sdist", NullMetrics()) == (
             False,
-            None,
+            "Unable to read gzip-compressed tar archive",
         )
 
     @pytest.mark.parametrize("compression", ["gz"])
@@ -597,7 +597,7 @@ class TestFileValidation:
                 "Archive member 'test-1.0.dist-info/RECORD' is corrupt",
             ),
             # Outside dist-info the scanner's read raises instead; no member name.
-            ("pkg/code.py", "deflate", None),
+            ("pkg/code.py", "deflate", "Unable to read ZIP archive"),
         ],
     )
     def test_wheel_corrupt_member(self, tmpdir, metrics, member, mode, message):
@@ -614,7 +614,7 @@ class TestFileValidation:
             False,
             message,
         )
-        if message is not None:
+        if member.startswith("test-1.0.dist-info/"):
             metrics.increment.assert_called_once_with(
                 "warehouse.upload.zipfile.policy_error",
                 tags=["reason:corrupt-member"],

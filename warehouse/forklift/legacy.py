@@ -183,7 +183,7 @@ class _ArchiveWarning(enum.Enum):
 
 
 type _ArchiveValidation = (
-    tuple[Literal[True], _ArchiveWarning | None] | tuple[Literal[False], str | None]
+    tuple[Literal[True], _ArchiveWarning | None] | tuple[Literal[False], str]
 )
 
 
@@ -394,7 +394,7 @@ def _is_valid_dist_file(
                         return False, yara_match.message
 
         except zipfile.BadZipFile, zlib.error:
-            return False, None
+            return False, "Unable to read ZIP archive"
 
     elif filename.endswith(".tar.gz"):
         if not is_tarfile:
@@ -455,7 +455,7 @@ def _is_valid_dist_file(
                 return tar_result
 
         except tarfile.ReadError, EOFError, zlib.error:
-            return False, None
+            return False, "Unable to read gzip-compressed tar archive"
 
     else:
         return False, "Unsupported distribution file extension"
