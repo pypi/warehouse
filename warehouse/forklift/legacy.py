@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import datetime as dt
+import enum
 import hashlib
 import hmac
 import io
@@ -14,7 +15,7 @@ import zlib
 
 from collections.abc import Iterable
 from contextlib import ExitStack, nullcontext
-from dataclasses import dataclass
+from typing import Literal
 
 import packaging.requirements
 import packaging.specifiers
@@ -177,18 +178,21 @@ def _open_dist_file(filename, stack: ExitStack):
     raise ValueError(f"Unsupported distribution file: {filename}")
 
 
-@dataclass
-class _ArchiveWarnings:
-    gnu_tar: bool = False
+class _ArchiveWarning(enum.Enum):
+    GNU_TAR = enum.auto()
 
 
-def _is_valid_sdist_tar(
-    tar: tarfile.TarFile, metrics, *, archive_warnings: _ArchiveWarnings | None = None
-) -> tuple[bool, str | None]:
+type _ArchiveValidation = (
+    tuple[Literal[True], _ArchiveWarning | None] | tuple[Literal[False], str | None]
+)
+
+
+def _is_valid_sdist_tar(tar: tarfile.TarFile, metrics) -> _ArchiveValidation:
     """
     Check whether a given tar is valid as a source distribution.
     """
 
+    warning = None
     for member in tar:
         # Sparse members rely on GNU extensions, including when stored
         # in a pax header, and are not valid in PEP 625 sdists.
@@ -236,8 +240,7 @@ def _is_valid_sdist_tar(
         # its magic and version fields.
         identity = raw_header[257:265]
         if identity == TAR_GNU_IDENTITY:
-            if archive_warnings is not None:
-                archive_warnings.gnu_tar = True
+            warning = _ArchiveWarning.GNU_TAR
             metrics.increment(
                 "warehouse.upload.tarfile.policy_error", tags=["reason:gnu-header"]
             )
@@ -255,7 +258,7 @@ def _is_valid_sdist_tar(
                 ),
             )
 
-    return True, None
+    return True, warning
 
 
 def _is_valid_dist_file(
@@ -265,20 +268,18 @@ def _is_valid_dist_file(
     *,
     scan=True,
     archive=None,
-    archive_warnings: _ArchiveWarnings | None = None,
-) -> tuple[bool, str | None]:
+) -> _ArchiveValidation:
     """
     Perform some basic checks to see whether the indicated file could be
     a valid distribution file.
 
     Runs a YARA scan on archive members while the archive is already open.
-    Returns ``(False, message)`` on the first YARA match.
+    Returns ``(True, warning)`` on success or ``(False, message)`` on failure.
 
     ``metrics`` counts wheels with accepted archive comments and sdists with nonstandard
     tar headers. It also times the YARA scan and tarfile name enumeration.
 
     If ``archive`` is provided, it is retained by the caller for subsequent checks.
-    ``archive_warnings`` collects warnings to send if the upload succeeds.
     """
     is_zipfile = bool(filename and zipfile.is_zipfile(filename))
     is_tarfile = bool(filename and tarfile.is_tarfile(filename))
@@ -415,11 +416,9 @@ def _is_valid_dist_file(
                 with metrics.timed("warehouse.upload.tarfile.getnames"):
                     top_level = _commonpath(tar.getnames())
 
-                sdist_is_valid_tar, reason = _is_valid_sdist_tar(
-                    tar, metrics, archive_warnings=archive_warnings
-                )
-                if not sdist_is_valid_tar:
-                    return (sdist_is_valid_tar, reason)
+                tar_result = _is_valid_sdist_tar(tar, metrics)
+                if not tar_result[0]:
+                    return tar_result
 
                 if (alias := _non_canonical_member_path(tar.getnames())) is not None:
                     return False, f"Archive member path is not normalized: {alias!r}"
@@ -452,6 +451,8 @@ def _is_valid_dist_file(
                             f"{yara_match.member!r} in {os.path.basename(filename)}"
                         )
                         return False, yara_match.message
+
+                return tar_result
 
         except tarfile.ReadError, EOFError, zlib.error:
             return False, None
@@ -1413,7 +1414,6 @@ def file_upload(request):
             "warehouse.upload.validate",
             tags=[f"filetype:{form.filetype.data}"],
         ):
-            archive_warnings = _ArchiveWarnings()
             try:
                 upload_archive = _open_dist_file(
                     temporary_filename,
@@ -1421,25 +1421,24 @@ def file_upload(request):
                 )
             except zipfile.BadZipFile, tarfile.ReadError, EOFError:
                 upload_archive = None
-            _valid, _msg = _is_valid_dist_file(
+            valid, detail = _is_valid_dist_file(
                 temporary_filename,
                 form.filetype.data,
                 request.metrics,
                 scan=_scan,
                 archive=upload_archive,
-                archive_warnings=archive_warnings,
             )
-        if not _valid:
+        if not valid:
             request.metrics.increment(
                 "warehouse.upload.failed",
                 tags=[
                     "reason:invalid-distribution-file",
                     f"filetype:{form.filetype.data}",
-                    f"message:{_msg}",
+                    f"message:{detail}",
                 ],
             )
             raise _exc_with_message(
-                HTTPBadRequest, f"Invalid distribution file. {_msg}"
+                HTTPBadRequest, f"Invalid distribution file. {detail}"
             )
 
         if form.filetype.data == "sdist":
@@ -1823,7 +1822,7 @@ def file_upload(request):
                 },
             )
 
-    if archive_warnings.gnu_tar and project.users:
+    if detail is _ArchiveWarning.GNU_TAR and project.users:
         send_non_pax_sdist_email(
             request,
             set(project.users),

@@ -769,11 +769,16 @@ class TestFileValidation:
         assert metric in increment.call_args_list
 
     @pytest.mark.parametrize(
-        ("member_format", "gnu_headers"),
-        [(tarfile.GNU_FORMAT, 2), (tarfile.USTAR_FORMAT, 0)],
+        ("member_format", "gnu_headers", "warning"),
+        [
+            (tarfile.GNU_FORMAT, 2, legacy._ArchiveWarning.GNU_TAR),
+            (tarfile.USTAR_FORMAT, 0, None),
+        ],
         ids=["gnu", "ustar"],
     )
-    def test_mixed_tar_headers(self, tmp_path, metrics, member_format, gnu_headers):
+    def test_mixed_tar_headers(
+        self, tmp_path, metrics, member_format, gnu_headers, warning
+    ):
         tar_fn = str(tmp_path / "test.tar.gz")
         with tarfile.open(tar_fn, "w:gz", format=tarfile.PAX_FORMAT) as tar:
             tar.addfile(tarfile.TarInfo("package/PKG-INFO"))
@@ -783,11 +788,10 @@ class TestFileValidation:
             tar.format = tarfile.PAX_FORMAT
             tar.addfile(tarfile.TarInfo("package/LICENSE"))
 
-        warnings = legacy._ArchiveWarnings()
-        assert legacy._is_valid_dist_file(
-            tar_fn, "sdist", metrics, scan=False, archive_warnings=warnings
-        ) == (True, None)
-        assert warnings.gnu_tar is bool(gnu_headers)
+        assert legacy._is_valid_dist_file(tar_fn, "sdist", metrics, scan=False) == (
+            True,
+            warning,
+        )
         gnu_header = mock.call(
             "warehouse.upload.tarfile.policy_error", tags=["reason:gnu-header"]
         )
