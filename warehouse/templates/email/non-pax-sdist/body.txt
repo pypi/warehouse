@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% set site = request.registry.settings["site.name"] %}
+{% set docs_url = request.user_docs_url('/archives/', anchor='source-distributions-must-be-in-pax-format') %}
+
+{% block content %}
+{% trans %}The recent upload of '{{ filename }}' to '{{ project_name }}' was successful, but the archive contains GNU-style tar headers.{% endtrans +%}
+
+{% trans %}In the future, {{ site }} will require all newly uploaded source distributions to use the pax tar format.{% endtrans +%}
+
+{% trans %}Any files already uploaded can remain in place and do not need to be updated or removed.{% endtrans +%}
+
+{% trans %}We recommend upgrading your build tooling or configuring it to produce source distributions in pax format.{% endtrans +%}
+
+{% trans %}Please see the PyPI documentation on archive formats for more information.{% endtrans +%}
+{{ docs_url }}
+
+{% trans email_address='admin@pypi.org' %}If you have questions, you can email {{ email_address }} to communicate with the PyPI administrators.{% endtrans +%}
+{% endblock %}
+
+{% block reason +%}
+{% trans %}You are receiving this because you are an owner or maintainer of this project.{% endtrans %}
+{% endblock %}

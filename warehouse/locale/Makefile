@@ -5,7 +5,7 @@ compile-pot:
 	PYTHONPATH=$(PWD) pybabel extract \
 		-F babel.cfg \
 		--omit-header \
-		--ignore-dirs='.* _* *dist*' 'warehouse/migrations/' \
+		--ignore-dirs='.* _* dist' 'warehouse/migrations/' \
 		--output="$(POT_OUTPUT)" \
 		warehouse
 
