@@ -111,12 +111,10 @@ class TestIncludeMe:
         with pytest.raises(ConfigurationError):
             cache.includeme(config)
 
-    def test_bad_url_configuration(self):
-        config = types.SimpleNamespace(
-            registry=types.SimpleNamespace(
-                settings={"warehouse.xmlrpc.cache.url": "memcached://"}
-            )
-        )
+    @pytest.mark.parametrize("url", ["memcached://", "n://", "localhost"])
+    def test_bad_url_configuration(self, url):
+        registry = types.SimpleNamespace(settings={"warehouse.xmlrpc.cache.url": url})
+        config = types.SimpleNamespace(registry=registry)
 
         with pytest.raises(ConfigurationError):
             cache.includeme(config)
