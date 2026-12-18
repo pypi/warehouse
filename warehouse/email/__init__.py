@@ -1183,6 +1183,14 @@ def send_wheel_record_mismatch_email(request, users, project_name, filename):
     }
 
 
+@_email("non-pax-sdist", repeat_window=dt.timedelta(days=7))
+def send_non_pax_sdist_email(request, users, *, project_name, filename):
+    return {
+        "project_name": project_name,
+        "filename": filename,
+    }
+
+
 @_email("account-association-added")
 def send_account_association_added_email(
     request: Request,

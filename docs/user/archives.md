@@ -90,8 +90,8 @@ are **not** valid source distributions.
 !!! info
 
     PyPI currently allows GNU-style tarballs for compatibility reasons.
-    In the future, PyPI will warn users when uploading GNU-style tarballs,
-    and shortly thereafter will begin to reject them.
+    In the future, PyPI will reject these at upload time. Previously
+    uploaded GNU-style tarballs will continue to be served.
 
 ### Sparse members are not allowed
 
