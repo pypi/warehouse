@@ -80,9 +80,11 @@ from ...common.db.packaging import (
 )
 
 
-def _get_tar_testdata(compression_type=""):
+def _get_tar_testdata(compression_type="", *, tar_format=tarfile.DEFAULT_FORMAT):
     temp_f = io.BytesIO()
-    with tarfile.open(fileobj=temp_f, mode=f"w:{compression_type}") as tar:
+    with tarfile.open(
+        fileobj=temp_f, mode=f"w:{compression_type}", format=tar_format
+    ) as tar:
         # An empty regular file; adding /dev/null would store a character device.
         tar.addfile(tarfile.TarInfo("fake_package-1.0/PKG-INFO"), io.BytesIO())
         tar.add("/dev/null", arcname="fake_package-1.0/LICENSE.MIT")
@@ -156,6 +158,7 @@ _TAR_GZ_PKG_TESTDATA = _get_tar_testdata("gz")
 _TAR_GZ_PKG_MD5 = hashlib.md5(_TAR_GZ_PKG_TESTDATA).hexdigest()
 _TAR_GZ_PKG_SHA256 = hashlib.sha256(_TAR_GZ_PKG_TESTDATA).hexdigest()
 _TAR_GZ_PKG_STORAGE_HASH = _storage_hash(_TAR_GZ_PKG_TESTDATA)
+_GNU_TAR_GZ_PKG_TESTDATA = _get_tar_testdata("gz", tar_format=tarfile.GNU_FORMAT)
 
 _TAR_BZ2_PKG_TESTDATA = _get_tar_testdata("bz2")
 _TAR_BZ2_PKG_MD5 = hashlib.md5(_TAR_BZ2_PKG_TESTDATA).hexdigest()
@@ -253,6 +256,11 @@ def _content_field(
 def storage_service(mocker):
     """An ``IFileStorage`` stand-in with the real archive storage's signatures."""
     return mocker.create_autospec(LocalArchiveFileStorage, instance=True)
+
+
+@pytest.fixture
+def non_pax_email(mocker):
+    return mocker.patch.object(legacy, "send_non_pax_sdist_email", autospec=True)
 
 
 class TestCloseUploadTempfiles:
@@ -431,7 +439,7 @@ class TestFileValidation:
         # This should fail
         assert legacy._is_valid_dist_file(fake_tar, "sdist", NullMetrics()) == (
             False,
-            None,
+            "Unable to read gzip-compressed tar archive",
         )
 
     def test_bails_with_tarfile_that_raises_zlib_error(self, tmpdir):
@@ -464,7 +472,7 @@ class TestFileValidation:
 
         assert legacy._is_valid_dist_file(fake_tar, "sdist", NullMetrics()) == (
             False,
-            None,
+            "Unable to read gzip-compressed tar archive",
         )
 
     @pytest.mark.parametrize("compression", ["gz"])
@@ -589,7 +597,7 @@ class TestFileValidation:
                 "Archive member 'test-1.0.dist-info/RECORD' is corrupt",
             ),
             # Outside dist-info the scanner's read raises instead; no member name.
-            ("pkg/code.py", "deflate", None),
+            ("pkg/code.py", "deflate", "Unable to read ZIP archive"),
         ],
     )
     def test_wheel_corrupt_member(self, tmpdir, metrics, member, mode, message):
@@ -606,7 +614,7 @@ class TestFileValidation:
             False,
             message,
         )
-        if message is not None:
+        if member.startswith("test-1.0.dist-info/"):
             metrics.increment.assert_called_once_with(
                 "warehouse.upload.zipfile.policy_error",
                 tags=["reason:corrupt-member"],
@@ -759,6 +767,35 @@ class TestFileValidation:
             tags=["reason:sparse-member"],
         )
         assert metric in increment.call_args_list
+
+    @pytest.mark.parametrize(
+        ("member_format", "gnu_headers", "warning"),
+        [
+            (tarfile.GNU_FORMAT, 2, legacy._ArchiveWarning.GNU_TAR),
+            (tarfile.USTAR_FORMAT, 0, None),
+        ],
+        ids=["gnu", "ustar"],
+    )
+    def test_mixed_tar_headers(
+        self, tmp_path, metrics, member_format, gnu_headers, warning
+    ):
+        tar_fn = str(tmp_path / "test.tar.gz")
+        with tarfile.open(tar_fn, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+            tar.addfile(tarfile.TarInfo("package/PKG-INFO"))
+            tar.format = member_format
+            tar.addfile(tarfile.TarInfo("package/module.py"))
+            tar.addfile(tarfile.TarInfo("package/data"))
+            tar.format = tarfile.PAX_FORMAT
+            tar.addfile(tarfile.TarInfo("package/LICENSE"))
+
+        assert legacy._is_valid_dist_file(tar_fn, "sdist", metrics, scan=False) == (
+            True,
+            warning,
+        )
+        gnu_header = mock.call(
+            "warehouse.upload.tarfile.policy_error", tags=["reason:gnu-header"]
+        )
+        assert metrics.increment.call_args_list == [gnu_header] * gnu_headers
 
     def test_contiguous_member_in_tarball(self, tmp_path, metrics):
         tar_fn = str(tmp_path / "test.tar.gz")
@@ -1087,6 +1124,79 @@ class TestIsDuplicateFile:
         )
 
         assert legacy._is_duplicate_file(db_request.db, filename, wrong_hashes) is False
+
+
+class TestNonPaxSdistEmail:
+    @pytest.fixture
+    def project(self, db_request, pyramid_services, storage_service):
+        project = ProjectFactory.create(name="fake-package")
+        pyramid_services.register_service(storage_service, IFileStorage, name="archive")
+        db_request.user_agent = "warehouse-tests/6.6.6"
+        data = _GNU_TAR_GZ_PKG_TESTDATA
+        db_request.POST = MultiDict(
+            {
+                "metadata_version": "2.4",
+                "name": project.name,
+                "version": "1.0",
+                "filetype": "sdist",
+                "sha256_digest": hashlib.sha256(data).hexdigest(),
+                "content": _content_field(
+                    filename="fake_package-1.0.tar.gz",
+                    file=io.BytesIO(data),
+                    type="application/tar",
+                ),
+            }
+        )
+        return project
+
+    @pytest.fixture
+    def uploader(self, pyramid_config, pyramid_user, project):
+        RoleFactory.create(project=project, user=pyramid_user, role_name="Maintainer")
+        token = MacaroonFactory.create(user_id=pyramid_user.id)
+        pyramid_config.testing_securitypolicy(identity=UserContext(pyramid_user, token))
+        return pyramid_user
+
+    def test_existing_release(self, db_request, project, uploader, non_pax_email):
+        ReleaseFactory.create(project=project, version="1.0")
+        owner = RoleFactory.create(project=project).user
+
+        response = legacy.file_upload(db_request)
+
+        assert response.body == b""
+        non_pax_email.assert_called_once_with(
+            db_request,
+            {owner, uploader},
+            project_name=project.name,
+            filename="fake_package-1.0.tar.gz",
+        )
+
+    @pytest.mark.parametrize("has_users", [True, False])
+    def test_trusted_publisher(
+        self, db_request, pyramid_config, project, non_pax_email, has_users
+    ):
+        organization = OrganizationProjectFactory.create(project=project).organization
+        OrganizationRoleFactory.create(organization=organization)
+        if has_users:
+            owner = RoleFactory.create(project=project).user
+        publisher = GitHubPublisherFactory.create(projects=[project])
+        identity = PublisherTokenContext(publisher, SignedClaims({"sha": "somesha"}))
+        db_request.oidc_publisher = publisher
+        db_request.oidc_claims = identity.claims
+        pyramid_config.testing_securitypolicy(identity=identity)
+
+        legacy.file_upload(db_request)
+
+        if has_users:
+            assert non_pax_email.call_args.args[1] == {owner}
+        else:
+            non_pax_email.assert_not_called()
+
+    @pytest.mark.usefixtures("uploader")
+    def test_storage_failure(self, db_request, non_pax_email, storage_service):
+        storage_service.store.side_effect = OSError("storage failed")
+        with pytest.raises(OSError, match="storage failed"):
+            legacy.file_upload(db_request)
+        non_pax_email.assert_not_called()
 
 
 class TestFileUpload:
@@ -2627,13 +2737,20 @@ class TestFileUpload:
     @pytest.mark.parametrize(
         ("extension", "content_type", "data"),
         [
-            (".tar.gz", "application/tar", _TAR_GZ_PKG_TESTDATA),
+            (".tar.gz", "application/tar", _GNU_TAR_GZ_PKG_TESTDATA),
             (".zip", "application/zip", _get_zip_sdist_testdata()),
         ],
         ids=["tar.gz", "legacy-zip"],
     )
     def test_upload_noop_with_existing_filename_same_content(
-        self, pyramid_config, db_request, mocker, extension, content_type, data
+        self,
+        pyramid_config,
+        db_request,
+        mocker,
+        extension,
+        content_type,
+        data,
+        non_pax_email,
     ):
         user = UserFactory.create()
         pyramid_config.testing_securitypolicy(identity=user)
@@ -2677,6 +2794,7 @@ class TestFileUpload:
         resp = legacy.file_upload(db_request)
 
         doom.assert_called_once_with()
+        non_pax_email.assert_not_called()
         assert resp.status_code == 200
 
     def test_upload_fails_with_existing_filename_diff_content(
@@ -4693,7 +4811,7 @@ class TestFileUpload:
 
     @pytest.mark.parametrize("filetype", ["bdist_wheel", "sdist"])
     def test_upload_succeeds_with_dependencies_in_artifact_metadata(
-        self, pyramid_config, db_request, storage_service, filetype
+        self, pyramid_config, db_request, storage_service, filetype, non_pax_email
     ):
         """A real dependency list in METADATA or PKG-INFO is accepted."""
         user = UserFactory.create()
@@ -4759,13 +4877,14 @@ class TestFileUpload:
         resp = legacy.file_upload(db_request)
 
         assert resp.status_code == 200
+        non_pax_email.assert_not_called()
         assert db_request.db.scalars(select(File).filter_by(filename=filename)).one()
 
     @pytest.mark.parametrize(
         "member_kind", ["directory", "symlink", "hardlink", "oversized"]
     )
     def test_upload_fails_when_sdist_pkg_info_is_not_a_regular_file(
-        self, pyramid_config, db_request, member_kind
+        self, pyramid_config, db_request, member_kind, non_pax_email
     ):
         """
         _is_valid_dist_file only checks that a PKG-INFO member exists. Anything
@@ -4782,7 +4901,9 @@ class TestFileUpload:
         project_name = project.normalized_name.replace("-", "_")
         filename = f"{project_name}-1.0.tar.gz"
         temp_f = io.BytesIO()
-        with tarfile.open(fileobj=temp_f, mode="w:gz") as tar:
+        with tarfile.open(
+            fileobj=temp_f, mode="w:gz", format=tarfile.GNU_FORMAT
+        ) as tar:
             tar.add("/dev/null", arcname=f"{project_name}-1.0/setup.py")
             info = tarfile.TarInfo(f"{project_name}-1.0/PKG-INFO")
             if member_kind == "directory":
@@ -4820,6 +4941,7 @@ class TestFileUpload:
 
         resp = excinfo.value
 
+        non_pax_email.assert_not_called()
         assert resp.status_code == 400
         assert resp.status == (
             f"400 Source distribution '{filename}' has invalid PKG-INFO: "

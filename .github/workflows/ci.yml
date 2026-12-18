@@ -77,7 +77,7 @@ jobs:
         # Set health checks to wait until postgres has started
         options: --health-cmd "pg_isready --username=postgres --dbname=postgres" --health-interval 10s --health-timeout 5s --health-retries 5
       cache:
-        image: ${{ (matrix.name == 'Tests') && 'redis:7.0' || '' }}
+        image: ${{ (matrix.name == 'Tests') && 'valkey/valkey:7.2' || '' }}
         ports:
           - 6379:6379
       stripe:

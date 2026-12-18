@@ -1,0 +1,6 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{# Repeat suppression uses the recipient and subject, so keep this stable across releases. #}
+{% block subject %}Deprecation notice for recent source distribution upload to '{{ project_name|canonicalize_name }}'{% endblock %}

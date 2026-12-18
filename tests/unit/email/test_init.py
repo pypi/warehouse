@@ -6,6 +6,7 @@ import celery
 import celery.exceptions
 import pytest
 
+from pyramid.scripting import prepare
 from pyramid_mailer.exceptions import BadHeaders, EncodingError, InvalidMessage
 
 from warehouse import email
@@ -5007,6 +5008,35 @@ class TestTrustedPublisherEmails:
                 },
             },
         )
+
+
+def test_non_pax_sdist_email(app_config, mocker):
+    send = mocker.patch.object(
+        email, "_send_email_to_user", autospec=True, return_value=None
+    )
+    user = UserFactory.build()
+    with prepare(registry=app_config.registry) as env:
+        env["request"].timings = {}
+        for project, filename in [
+            ("Example_Project", "example_project-1.0.tar.gz"),
+            ("example-project", "example_project-2.0.tar.gz"),
+            ("other", "other-1.0.tar.gz"),
+        ]:
+            email.send_non_pax_sdist_email(
+                env["request"], {user}, project_name=project, filename=filename
+            )
+
+    # Repeat suppression is keyed by recipient and subject.
+    first, second, other = send.call_args_list
+    assert first.kwargs["repeat_window"] == dt.timedelta(days=7)
+    assert not first.kwargs["allow_unverified"]
+    msg = first.args[2]
+    assert msg.subject == second.args[2].subject
+    assert msg.subject != other.args[2].subject
+    for body in (msg.body_text, msg.body_html):
+        assert "example_project-1.0.tar.gz" in body
+        assert "pax tar format" in body
+        assert "/archives/#source-distributions-must-be-in-pax-format" in body
 
 
 class TestUserTermsOfServiceUpdateEmail:
