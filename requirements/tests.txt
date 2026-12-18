@@ -343,9 +343,9 @@ iniconfig==2.3.1 \
     --hash=sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960 \
     --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
     # via pytest
-inline-snapshot==0.37.0 \
-    --hash=sha256:9de2ef1a246ee0af9b2c7d12bd14ad5a5977b8897c4d5f94e7f6251ab5196f1b \
-    --hash=sha256:c2c7c48d102abb1cd3465469cddcb5e167b0ea89e17ad47ea545d003c3c30eb1
+inline-snapshot==0.37.1 \
+    --hash=sha256:3d6100f967b5004d7969ca455abeeb1e86c24cded1aa3767a01537e4df1b75e0 \
+    --hash=sha256:c542ee3898af20dc2fbccaa20f35d40739a2ddad54af221f2df7d039b09fc4de
     # via -r requirements/tests.in
 legacy-cgi==2.6.4 \
     --hash=sha256:7e235ce58bf1e25d1fc9b2d299015e4e2cd37305eccafec1e6bac3fc04b878cd \
@@ -435,9 +435,9 @@ pytest-mock==3.17.0 \
     --hash=sha256:1b82aa4b37137248bd687055e109723debeb07b489de1565297dc9589c5f2d6b \
     --hash=sha256:e36576e0985e01027e999891e7a966c67822d40c89ef1b4c8b6e22737e3590b4
     # via -r requirements/tests.in
-pytest-postgresql==10.0.0 \
-    --hash=sha256:447c81c7d389ba0f6209cecba37e5ee2ff14127058ed491a3c831f6744d7fe94 \
-    --hash=sha256:fff4ccd1edd8131ae528fc6236eb11c3502678a2870624fb0ea304e6268dee8d
+pytest-postgresql==11.0.0 \
+    --hash=sha256:1bc008d64ee6344aa1c6ec8036b00be25c41d83fbb056d11e88b265b6c30ca6e \
+    --hash=sha256:e41dc36787b98a0522988e85199df587c7cca8be6dcc554e4e86ad5f4099d5e9
     # via -r requirements/tests.in
 pytest-randomly==5.1.0 \
     --hash=sha256:cdf8af20419969d273b97c8e7c8d688200807e815bdc733cf2a6af183080ad58 \
