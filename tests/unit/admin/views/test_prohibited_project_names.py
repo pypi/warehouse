@@ -314,6 +314,41 @@ class TestBulkAddProhibitedProjectName:
                 == 0
             )
 
+    def test_bulk_add_skips_existing_unnormalized_name(self, db_request, mocker):
+        db_request.user = UserFactory.create()
+        db_request.method = "POST"
+
+        ProhibitedProjectFactory.create(
+            name="foo-bar", prohibited_by=db_request.user, comment="first"
+        )
+
+        db_request.POST["projects"] = "Foo_Bar\ndoesnt-already-exist"
+        db_request.POST["comment"] = "second"
+
+        mocker.spy(db_request.session, "flash")
+        db_request.route_path = lambda a: "/admin/prohibited_project_names/bulk"
+
+        result = views.bulk_add_prohibited_project_names(db_request)
+
+        assert result.status_code == 303
+
+        # The existing prohibition is left alone rather than inserted again.
+        existing = (
+            db_request.db.query(ProhibitedProjectName)
+            .filter(ProhibitedProjectName.name == "foo-bar")
+            .one()
+        )
+        assert existing.comment == "first"
+
+        # The rest of the batch is still prohibited.
+        assert (
+            db_request.db.query(ProhibitedProjectName)
+            .filter(ProhibitedProjectName.name == "doesnt-already-exist")
+            .one()
+            .comment
+            == "second"
+        )
+
     def test_adds_prohibited_project_name(self, db_request, mocker):
         db_request.user = UserFactory.create()
         db_request.POST["project"] = "foo"
