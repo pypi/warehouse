@@ -4,6 +4,8 @@ from http import HTTPStatus
 
 from webob.multidict import MultiDict
 
+from warehouse.integrations.vulnerabilities import osv
+
 from ..common.db.accounts import UserFactory
 
 
@@ -29,3 +31,20 @@ def test_rejects_duplicate_post_keys(webtest, socket_enabled):
     resp = webtest.post("/account/login/", params=body, status=HTTPStatus.BAD_REQUEST)
     assert "POST body may not contain duplicate keys" in resp.body.decode()
     assert "(URL: 'http://localhost/account/login/')" in resp.body.decode()
+
+
+def test_osv_report_permits_duplicate_post_keys(webtest, mocker):
+    mocker.patch.object(
+        osv.VulnerabilityReportVerifier, "verify", autospec=True, return_value=True
+    )
+
+    webtest.request(
+        "/_/vulnerabilities/osv/report",
+        method="POST",
+        headers={
+            "VULN-PUBLIC-KEY-IDENTIFIER": "key-id",
+            "VULN-PUBLIC-KEY-SIGNATURE": "signature",
+        },
+        body=b'[{"id": "PYSEC-0000-1", "details": "&lt;a&gt; and &lt;a&gt;"}]',
+        status=HTTPStatus.NO_CONTENT,
+    )
