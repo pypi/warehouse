@@ -50,6 +50,7 @@ from warehouse.oidc.models import (
     PendingGitLabPublisher,
     PendingGooglePublisher,
     PendingOIDCPublisher,
+    PendingVercelCIPublisher,
 )
 from warehouse.organizations.models import (
     OrganizationInvitation,
@@ -1060,6 +1061,7 @@ _PUBLISHER_SPECIFIER_FIELDS: dict[type[PendingOIDCPublisher], tuple[str, ...]] =
         "actor",
         "actor_id",
     ),
+    PendingVercelCIPublisher: ("team_name", "repository", "task", "ref"),
 }
 
 
