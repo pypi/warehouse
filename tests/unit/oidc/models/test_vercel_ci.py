@@ -124,6 +124,11 @@ class TestVercelCIPublisher:
             ("refs/heads/*", "refs/pull/1/head", False),
             ("refs/heads/*", "", False),
             ("refs/heads/*", None, False),
+            ("refs/heads/main, refs/pull/*/head", "refs/pull/3/head", True),
+            ("refs/heads/main,refs/pull/*/head", REF, True),
+            ("refs/heads/main\nrefs/tags/v*", "refs/tags/v1", True),
+            ("refs/heads/main, refs/tags/v*", "refs/heads/dev", False),
+            (" , ", REF, False),
         ],
     )
     def test_check_ref(self, ground_truth, claim, valid):
@@ -171,6 +176,40 @@ class TestVercelCIPublisher:
                 db_request.db, new_signed_claims(ref="refs/heads/dev")
             )
             == longest
+        )
+
+    def test_lookup_by_claims_ranks_each_pattern_in_a_list(self, db_request):
+        exact_in_list = VercelCIPublisherFactory(
+            team_name=TEAM_NAME,
+            repository=REPOSITORY,
+            task=TASK,
+            ref="refs/tags/*, refs/heads/main",
+        )
+        VercelCIPublisherFactory(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref="refs/heads/*"
+        )
+        longer = VercelCIPublisherFactory(
+            team_name=TEAM_NAME,
+            repository=REPOSITORY,
+            task=TASK,
+            ref="refs/pull/*/head, refs/heads/d*",
+        )
+
+        assert (
+            VercelCIPublisher.lookup_by_claims(db_request.db, new_signed_claims())
+            == exact_in_list
+        )
+        assert (
+            VercelCIPublisher.lookup_by_claims(
+                db_request.db, new_signed_claims(ref="refs/heads/dev")
+            )
+            == longer
+        )
+        assert (
+            VercelCIPublisher.lookup_by_claims(
+                db_request.db, new_signed_claims(ref="refs/pull/7/head")
+            )
+            == longer
         )
 
     def test_lookup_by_claims_not_found(self, db_request):

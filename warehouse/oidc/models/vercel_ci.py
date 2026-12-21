@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import typing
 
 from fnmatch import fnmatchcase
@@ -34,12 +35,28 @@ def _check_repository(
     return bool(signed_claim) and ground_truth.lower() == signed_claim.lower()
 
 
+def _ref_patterns(ref: str) -> list[str]:
+    # The configured ref is one or more glob patterns separated by commas or
+    # newlines, e.g. `refs/heads/main, refs/tags/v*`.
+    return [pattern.strip() for pattern in re.split(r"[,\n]", ref) if pattern.strip()]
+
+
+def _ref_match_rank(ref: str, signed_ref: str) -> tuple[bool, int] | None:
+    # Lower is more specific: an exact pattern first, then the longest one.
+    ranks = [
+        (pattern != signed_ref, -len(pattern))
+        for pattern in _ref_patterns(ref)
+        if fnmatchcase(signed_ref, pattern)
+    ]
+    return min(ranks, default=None)
+
+
 def _check_ref(
     ground_truth: str, signed_claim: str, _all_signed_claims: SignedClaims, **_kwargs
 ) -> bool:
-    # The configured ref is a glob pattern, e.g. `refs/heads/main` or
-    # `refs/heads/release/*`.
-    return bool(signed_claim) and fnmatchcase(signed_claim, ground_truth)
+    return (
+        bool(signed_claim) and _ref_match_rank(ground_truth, signed_claim) is not None
+    )
 
 
 class VercelCIPublisherMixin:
@@ -53,7 +70,7 @@ class VercelCIPublisherMixin:
     repository: Mapped[str] = mapped_column(String, nullable=False)
     # The Turborepo task, e.g. `widgets#publish`.
     task: Mapped[str] = mapped_column(String, nullable=False)
-    # A glob pattern the Git ref must match, e.g. `refs/heads/main`.
+    # Glob patterns the Git ref must match, e.g. `refs/heads/main, refs/tags/v*`.
     ref: Mapped[str] = mapped_column(String, nullable=False)
 
     __required_verifiable_claims__: dict[str, CheckClaimCallable[Any]] = {
@@ -129,14 +146,14 @@ class VercelCIPublisherMixin:
             .with_session(session)
             .all()
         )
-        ref = signed_claims["ref"]
-        # Prefer an exact ref over a pattern, then the longest pattern.
-        matching = sorted(
-            (publisher for publisher in candidates if fnmatchcase(ref, publisher.ref)),
-            key=lambda publisher: (publisher.ref != ref, -len(publisher.ref)),
-        )
-        if matching:
-            return matching[0]
+        ranked = [
+            (rank, publisher)
+            for publisher in candidates
+            if (rank := _ref_match_rank(publisher.ref, signed_claims["ref"]))
+            is not None
+        ]
+        if ranked:
+            return min(ranked, key=lambda ranked_publisher: ranked_publisher[0])[1]
         raise InvalidPublisherError("Publisher with matching claims was not found")
 
 
