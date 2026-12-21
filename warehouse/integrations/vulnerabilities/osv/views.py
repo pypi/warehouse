@@ -18,6 +18,7 @@ from warehouse.metrics import IMetricsService
     # If those headers are missing, response will be a 404
     require_headers=["VULN-PUBLIC-KEY-IDENTIFIER", "VULN-PUBLIC-KEY-SIGNATURE"],
     has_translations=False,
+    permit_duplicate_post_keys=True,
 )
 def report_vulnerabilities(request):
     # Vulnerability sources call this API view when they have identified a
