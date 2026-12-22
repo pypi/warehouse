@@ -140,19 +140,14 @@ class VercelCIPublisherMixin:
 
     @classmethod
     def lookup_by_claims(cls, session: Session, signed_claims: SignedClaims) -> Self:
-        candidates = (
-            Query(cls)
-            .filter(
-                cls.team_name == signed_claims["team_name"],
-                cls.repository == signed_claims["repository"].lower(),
-                cls.task == signed_claims["task"],
-            )
-            .with_session(session)
-            .all()
+        query: Query = Query(cls).filter_by(
+            team_name=signed_claims["team_name"],
+            repository=signed_claims["repository"].lower(),
+            task=signed_claims["task"],
         )
         ranked = [
             (rank, publisher)
-            for publisher in candidates
+            for publisher in query.with_session(session).all()
             if (rank := _ref_match_rank(publisher.ref, signed_claims["ref"]))
             is not None
         ]
