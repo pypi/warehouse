@@ -195,6 +195,14 @@ class VercelCIPublisher(VercelCIPublisherMixin, OIDCPublisher):
             details.append(("Repository ID", self.repository_id))
         return details
 
+    def verify_url(self, url: str) -> bool:
+        # The repository is stored in lowercase, but a project can link to it in
+        # any case. `<repository>.git` redirects to the repository.
+        base_url = self.publisher_base_url
+        if url.lower().startswith(base_url):
+            url = base_url + url[len(base_url) :]
+        return super().verify_url(url.removesuffix("/").removesuffix(".git"))
+
 
 class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
     __tablename__ = "pending_vercel_ci_oidc_publishers"

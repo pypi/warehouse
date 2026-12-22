@@ -74,6 +74,24 @@ class TestVercelCIPublisher:
             "https://github.com/acme/widgets"
         )
 
+    @pytest.mark.parametrize(
+        ("url", "verified"),
+        [
+            ("https://github.com/acme/widgets", True),
+            ("https://github.com/Acme/Widgets", True),
+            ("https://github.com/Acme/Widgets/", True),
+            ("https://github.com/Acme/Widgets.git", True),
+            ("https://github.com/Acme/Widgets/issues", True),
+            ("https://github.com/Acme/Widgets/../other", False),
+            ("https://github.com/acme/widgets-fork", False),
+            ("https://github.com/acme", False),
+            ("https://example.com/acme/widgets", False),
+        ],
+    )
+    def test_verify_url(self, url, verified):
+        publisher = VercelCIPublisher(repository="github.com/Acme/Widgets")
+        assert publisher.verify_url(url) is verified
+
     def test_stored_claims(self):
         publisher = VercelCIPublisher()
         assert publisher.stored_claims(new_signed_claims()) == {
