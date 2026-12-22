@@ -12,6 +12,7 @@ from pathlib import Path
 
 import opensearchpy
 
+from pyramid.events import NewResponse, subscriber
 from pyramid.exceptions import PredicateMismatch
 from pyramid.httpexceptions import (
     HTTPBadRequest,
@@ -47,8 +48,7 @@ from webob.multidict import MultiDict
 
 from warehouse.accounts import REDIRECT_FIELD_NAME
 from warehouse.accounts.models import User
-from warehouse.api.problems import PROBLEM_CONTENT_TYPE, problem
-from warehouse.api.simple_errors import SIMPLE_PATH
+from warehouse.api.problems import PROBLEM_CONTENT_TYPE, problem, problem_details
 from warehouse.cache.http import add_vary, cache_control
 from warehouse.cache.origin import origin_cache
 from warehouse.classifiers.models import Classifier
@@ -79,6 +79,30 @@ logger = logging.getLogger(__name__)
 
 JSON_REGEX = r"^/pypi/([^\/]+)\/?([^\/]+)?/json\/?$"
 json_path = re.compile(JSON_REGEX)
+SIMPLE_PATH = re.compile(r"^/simple(?:/|\Z)")
+
+
+def _is_simple_error(request: Request, response: Response) -> bool:
+    # The sanity tween can return a 400 because request.path_info failed to decode.
+    path = request.environ.get("PATH_INFO", "")
+    return isinstance(response, HTTPError) and SIMPLE_PATH.match(path) is not None
+
+
+@subscriber(NewResponse)
+def simple_error(event: NewResponse) -> None:
+    """Format Simple API errors as PEP 847 problem details."""
+    exc = event.response
+    if not _is_simple_error(event.request, exc):
+        return
+
+    if exc.content_type != PROBLEM_CONTENT_TYPE:
+        exc.json = problem_details(type(exc), exc.detail or exc.explanation)
+        exc.content_type = PROBLEM_CONTENT_TYPE
+
+    # The origin cache callback can set a TTL even when the view failed.
+    exc.headers.pop("Surrogate-Control", None)
+    exc.headers["Cache-Control"] = "no-store"
+    exc.headers.update(_CORS_HEADERS)
 
 
 @view_config(context=HTTPException)
@@ -87,8 +111,8 @@ json_path = re.compile(JSON_REGEX)
 @forbidden_view_config(path_info=SIMPLE_PATH.pattern)
 @exception_view_config(PredicateMismatch, path_info=SIMPLE_PATH.pattern)
 def httpexception_view(exc, request):
-    if 400 <= exc.status_code < 600 and SIMPLE_PATH.match(request.path_info):
-        # Let the Simple API tween format the original exception.
+    if _is_simple_error(request, exc):
+        # Preserve the exception's detail for the Simple API response subscriber.
         return exc
 
     # If this is a 404 for a Project, provide the project name requested

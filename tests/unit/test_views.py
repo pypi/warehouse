@@ -9,6 +9,7 @@ import opensearchpy
 import pytest
 
 from paginate import Page
+from pyramid.events import NewResponse
 from pyramid.httpexceptions import (
     HTTPBadRequest,
     HTTPClientError,
@@ -23,6 +24,7 @@ from pyramid.httpexceptions import (
 )
 from pyramid.i18n import Localizer
 from pyramid.interfaces import ITranslationDirectories
+from pyramid.request import Request
 from pyramid.response import FileResponse, Response
 from pyramid_openapi3.exceptions import RequestValidationError, ResponseValidationError
 from trove_classifiers import sorted_classifiers
@@ -59,6 +61,7 @@ from warehouse.views import (
     service_unavailable,
     session_notifications,
     sidebar_sponsor_logo,
+    simple_error,
     stats,
 )
 
@@ -170,6 +173,19 @@ class TestHTTPExceptionView:
 
         assert response.status_code == 404
         renderer.assert_(project_name="missing-project")
+
+
+class TestSimpleError:
+    @pytest.mark.parametrize("status", [406, 415, 501])
+    def test_empty_explanation(self, status):
+        exc = exception_response(status)
+        simple_error(NewResponse(Request.blank("/simple/"), exc))
+        assert exc.json == {"status": status, "title": exc.title, "detail": ""}
+
+    def test_keeps_problem_details(self):
+        exc = problem(HTTPServiceUnavailable, "Index is rebuilding.", retry_in=60)
+        simple_error(NewResponse(Request.blank("/simple/"), exc))
+        assert exc.json["retry_in"] == 60
 
 
 class TestForbiddenView:

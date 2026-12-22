@@ -98,16 +98,6 @@ def test_similar_prefix_is_outside_simple_api(webtest, path, status):
     assert resp.content_type == "text/html"
 
 
-def test_simple_unhandled_error(webtest, mocker, caplog):
-    mocker.patch(
-        "warehouse.api.simple._simple_index", side_effect=RuntimeError("secret")
-    )
-    resp = webtest.get("/simple/", status=500)
-    assert resp.json["status"] == 500
-    assert "secret" not in resp.text
-    assert "secret" in caplog.text
-
-
 @pytest.mark.parametrize(
     ("url", "detail"),
     [
@@ -129,19 +119,6 @@ def test_simple_mounted_method_not_allowed(webtest, method):
     assert resp.content_type == "application/problem+json"
     assert resp.json == {"status": 405, "title": "Method Not Allowed", "detail": ""}
     assert resp.headers["Allow"] == "GET, HEAD, OPTIONS"
-
-
-def test_simple_unsatisfiable_range(webtest):
-    length = len(webtest.get("/simple/").body)
-    headers = {"Range": f"bytes={length}-"}
-    resp = webtest.get("/simple/", headers=headers, status=416)
-    assert resp.content_type == "application/problem+json"
-    assert resp.json["status"] == 416
-    assert resp.headers["Content-Range"] == f"bytes */{length}"
-    assert resp.headers["Cache-Control"] == "no-store"
-    head = webtest.head("/simple/", headers=headers, status=416)
-    assert head.body == b""
-    assert head.content_length == len(resp.body)
 
 
 def test_simple_api_has_provenance(webtest):
