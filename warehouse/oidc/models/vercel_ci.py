@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import re
 import typing
 
-from fnmatch import fnmatchcase
 from typing import Any, Self
 from uuid import UUID
 
@@ -36,30 +34,6 @@ def _check_repository(
     return bool(signed_claim) and ground_truth == signed_claim.lower()
 
 
-def _ref_patterns(ref: str) -> list[str]:
-    # The configured ref is one or more glob patterns separated by commas or
-    # newlines, e.g. `refs/heads/main, refs/tags/v*`.
-    return [pattern.strip() for pattern in re.split(r"[,\n]", ref) if pattern.strip()]
-
-
-def _ref_match_rank(ref: str, signed_ref: str) -> tuple[bool, int] | None:
-    # Lower is more specific: an exact pattern first, then the longest one.
-    ranks = [
-        (pattern != signed_ref, -len(pattern))
-        for pattern in _ref_patterns(ref)
-        if fnmatchcase(signed_ref, pattern)
-    ]
-    return min(ranks, default=None)
-
-
-def _check_ref(
-    ground_truth: str, signed_claim: str, _all_signed_claims: SignedClaims, **_kwargs
-) -> bool:
-    return (
-        bool(signed_claim) and _ref_match_rank(ground_truth, signed_claim) is not None
-    )
-
-
 class VercelCIPublisherMixin:
     """
     Common functionality for both pending and concrete Vercel CI OIDC publishers.
@@ -71,7 +45,7 @@ class VercelCIPublisherMixin:
     repository: Mapped[str] = mapped_column(String, nullable=False)
     # The Turborepo task, e.g. `widgets#publish`.
     task: Mapped[str] = mapped_column(String, nullable=False)
-    # Glob patterns the Git ref must match, e.g. `refs/heads/main, refs/tags/v*`.
+    # The full Git ref, e.g. `refs/heads/main`.
     ref: Mapped[str] = mapped_column(String, nullable=False)
 
     @validates("repository")
@@ -83,7 +57,7 @@ class VercelCIPublisherMixin:
         "team_name": oidccore.check_claim_binary(str.__eq__),
         "repository": _check_repository,
         "task": oidccore.check_claim_binary(str.__eq__),
-        "ref": _check_ref,
+        "ref": oidccore.check_claim_binary(str.__eq__),
         "jti": oidccore.check_existing_jti,
     }
 
@@ -147,29 +121,15 @@ class VercelCIPublisherMixin:
         ]
 
     @classmethod
-    def _matching_publishers(
-        cls, session: Session, signed_claims: SignedClaims
-    ) -> list[Self]:
-        """Publishers that match the claims by name, most specific first."""
+    def lookup_by_claims(cls, session: Session, signed_claims: SignedClaims) -> Self:
         query: Query = Query(cls).filter_by(
             team_name=signed_claims["team_name"],
             repository=signed_claims["repository"].lower(),
             task=signed_claims["task"],
+            ref=signed_claims["ref"],
         )
-        ranked = [
-            (rank, publisher)
-            for publisher in query.with_session(session).all()
-            if (rank := _ref_match_rank(publisher.ref, signed_claims["ref"]))
-            is not None
-        ]
-        return [
-            publisher for _, publisher in sorted(ranked, key=lambda ranked: ranked[0])
-        ]
-
-    @classmethod
-    def lookup_by_claims(cls, session: Session, signed_claims: SignedClaims) -> Self:
-        if publishers := cls._matching_publishers(session, signed_claims):
-            return publishers[0]
+        if publisher := query.with_session(session).one_or_none():
+            return publisher
         raise InvalidPublisherError("Publisher with matching claims was not found")
 
 
@@ -241,15 +201,25 @@ class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
         ForeignKey(PendingOIDCPublisher.id), primary_key=True
     )
 
+    def _existing_publisher(self, session: Session) -> VercelCIPublisher | None:
+        return (
+            session.query(VercelCIPublisher)
+            .filter_by(
+                team_name=self.team_name,
+                repository=self.repository,
+                task=self.task,
+                ref=self.ref,
+            )
+            .one_or_none()
+        )
+
     def verify_claims(
         self, signed_claims: SignedClaims, publisher_service: OIDCPublisherService
     ) -> bool:
         super().verify_claims(signed_claims, publisher_service)
         # A project is created once this returns, so first check the token against
-        # the IDs recorded by every existing publisher it matches.
-        for publisher in VercelCIPublisher._matching_publishers(
-            publisher_service.db, signed_claims
-        ):
+        # the IDs recorded by the publisher this one would turn into.
+        if publisher := self._existing_publisher(publisher_service.db):
             publisher.check_recorded_ids(signed_claims)
         return True
 
@@ -258,18 +228,7 @@ class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
         Returns a `VercelCIPublisher` for this `PendingVercelCIPublisher`,
         deleting the `PendingVercelCIPublisher` in the process.
         """
-        maybe_publisher = (
-            session.query(VercelCIPublisher)
-            .filter(
-                VercelCIPublisher.team_name == self.team_name,
-                VercelCIPublisher.repository == self.repository,
-                VercelCIPublisher.task == self.task,
-                VercelCIPublisher.ref == self.ref,
-            )
-            .one_or_none()
-        )
-
-        publisher = maybe_publisher or VercelCIPublisher(
+        publisher = self._existing_publisher(session) or VercelCIPublisher(
             team_name=self.team_name,
             repository=self.repository,
             task=self.task,
