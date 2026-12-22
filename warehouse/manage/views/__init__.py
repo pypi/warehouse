@@ -93,7 +93,6 @@ from warehouse.manage.views.view_helpers import (
 )
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
-    OrganizationProject,
     OrganizationRole,
     OrganizationRoleType,
     Team,
@@ -1305,49 +1304,44 @@ class ManageProjectSettingsViews:
 
 
 def get_user_role_in_project(project, user, request):
-    try:
-        return (
-            request.db.query(Role)
-            .filter(Role.user == user, Role.project == project)
-            .one()
-            .role_name
-        )
-    except NoResultFound:
-        # No project role found so check for Organization roles
-        return get_user_role_in_organization_project(project, user, request)
+    direct_role = (
+        request.db.query(Role)
+        .filter(Role.user == user, Role.project == project)
+        .one_or_none()
+    )
+    role_names = {direct_role.role_name} if direct_role else set()
 
-
-def get_user_role_in_organization_project(project, user, request):
-    try:
-        # If this is an organization project check to see if user is Org Owner
-        role_name = (
+    if project.organization:
+        is_org_owner = (
             request.db.query(OrganizationRole)
-            .join(
-                OrganizationProject,
-                OrganizationProject.organization_id == OrganizationRole.organization_id,
-            )
             .filter(
                 OrganizationRole.user == user,
-                OrganizationProject.project == project,
+                OrganizationRole.organization == project.organization,
                 OrganizationRole.role_name == OrganizationRoleType.Owner,
             )
-            .one()
-            .role_name
+            .first()
+            is not None
         )
-    except NoResultFound:
-        # Last but not least check if this is a Team Project and user has a team role
-        role_name = (
-            request.db.query(TeamProjectRole)
-            .join(TeamRole, TeamRole.team_id == TeamProjectRole.team_id)
-            .filter(
-                TeamRole.user == user,
-                TeamProjectRole.project == project,
-            )
-            .one()
-            .role_name
-        )
+        if is_org_owner:
+            role_names.add("Owner")
 
-    return role_name.value
+        if project.organization.is_in_good_standing():
+            team_roles = (
+                request.db.query(TeamProjectRole)
+                .join(TeamRole, TeamRole.team_id == TeamProjectRole.team_id)
+                .filter(
+                    TeamRole.user == user,
+                    TeamProjectRole.project == project,
+                )
+                .all()
+            )
+            role_names.update(role.role_name.value for role in team_roles)
+
+    if "Owner" in role_names:
+        return "Owner"
+    if "Maintainer" in role_names:
+        return "Maintainer"
+    raise NoResultFound
 
 
 @view_config(

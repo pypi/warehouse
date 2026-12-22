@@ -16,6 +16,7 @@ from pyramid.httpexceptions import (
     HTTPSeeOther,
 )
 from sqlalchemy import func, select
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import joinedload
 from webauthn.helpers import bytes_to_base64url
 from webauthn.helpers.structs import AttestationFormat, PublicKeyCredentialType
@@ -3004,6 +3005,56 @@ class TestManageProjectSettings:
         res = views.get_user_role_in_project(project, db_request.user, db_request)
         assert res == "Owner"
 
+    @pytest.mark.parametrize(
+        ("direct_role", "org_role", "team_roles", "expected"),
+        [
+            (None, "Member", ("Maintainer", "Owner"), "Owner"),
+            (None, "Member", ("Maintainer", "Maintainer"), "Maintainer"),
+            ("Maintainer", "Member", ("Owner",), "Owner"),
+            ("Owner", "Member", ("Maintainer",), "Owner"),
+            ("Maintainer", "Owner", (), "Owner"),
+        ],
+    )
+    def test_get_user_role_in_project_combines_roles(
+        self, db_request, direct_role, org_role, team_roles, expected
+    ):
+        organization = OrganizationFactory.create()
+        project = ProjectFactory.create()
+        OrganizationProjectFactory.create(organization=organization, project=project)
+        user = UserFactory.create()
+        OrganizationRoleFactory.create(
+            organization=organization, user=user, role_name=org_role
+        )
+        if direct_role:
+            RoleFactory.create(user=user, project=project, role_name=direct_role)
+        for team_role in team_roles:
+            team = TeamFactory.create(organization=organization)
+            TeamRoleFactory.create(team=team, user=user)
+            TeamProjectRoleFactory.create(
+                team=team, project=project, role_name=team_role
+            )
+
+        assert views.get_user_role_in_project(project, user, db_request) == expected
+
+    def test_get_user_role_in_project_ignores_inactive_team_roles(self, db_request):
+        organization = OrganizationFactory.create(is_active=False)
+        project = ProjectFactory.create()
+        OrganizationProjectFactory.create(organization=organization, project=project)
+        user = UserFactory.create()
+        RoleFactory.create(user=user, project=project, role_name="Maintainer")
+        team = TeamFactory.create(organization=organization)
+        TeamRoleFactory.create(team=team, user=user)
+        TeamProjectRoleFactory.create(team=team, project=project, role_name="Owner")
+
+        assert views.get_user_role_in_project(project, user, db_request) == "Maintainer"
+
+    def test_get_user_role_in_project_without_role(self, db_request):
+        project = ProjectFactory.create()
+        user = UserFactory.create()
+
+        with pytest.raises(NoResultFound):
+            views.get_user_role_in_project(project, user, db_request)
+
     def test_delete_project(self, project_request, mocker):
         project = ProjectFactory.create(name="foo")
 
@@ -3036,6 +3087,44 @@ class TestManageProjectSettings:
         send_removed_project_email.assert_called_once_with(
             project_request,
             project_request.user,
+            project_name=project.name,
+            submitter_name=project_request.user.username,
+            submitter_role="Owner",
+            recipient_role="Owner",
+        )
+        assert not project_request.db.scalar(
+            select(func.count()).select_from(Project).filter(Project.name == "foo")
+        )
+
+    def test_delete_project_with_multiple_team_roles(self, project_request, mocker):
+        organization = OrganizationFactory.create()
+        project = ProjectFactory.create(name="foo")
+        OrganizationProjectFactory.create(organization=organization, project=project)
+        org_owner = UserFactory.create()
+        OrganizationRoleFactory.create(
+            organization=organization, user=org_owner, role_name="Owner"
+        )
+        OrganizationRoleFactory.create(
+            organization=organization, user=project_request.user, role_name="Member"
+        )
+        for role_name in ("Maintainer", "Owner"):
+            team = TeamFactory.create(organization=organization)
+            TeamRoleFactory.create(team=team, user=project_request.user)
+            TeamProjectRoleFactory.create(
+                team=team, project=project, role_name=role_name
+            )
+        project_request.POST["confirm_project_name"] = project.name
+        project_request.POST.update(dict.fromkeys(DELETE_PROJECT_ACKNOWLEDGMENTS, "on"))
+        send_email = mocker.patch.object(
+            views, "send_removed_project_email", autospec=True
+        )
+
+        result = views.delete_project(project, project_request)
+
+        assert isinstance(result, HTTPSeeOther)
+        send_email.assert_called_once_with(
+            project_request,
+            org_owner,
             project_name=project.name,
             submitter_name=project_request.user.username,
             submitter_role="Owner",

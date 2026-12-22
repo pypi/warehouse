@@ -83,4 +83,5 @@ other team of which they are a member.
 * Scroll down to the bottom of the page and click on **Delete team**
 * Enter the team name and click on **Delete team**
 
-Individual members will retain their project permissions.
+Any project roles assigned directly to individual members remain in place.
+Permissions granted through the deleted team are removed.
