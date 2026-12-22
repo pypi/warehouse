@@ -478,7 +478,7 @@ def test_mint_token_pending_vercel_ci_publisher_reclaimed_name_creates_no_projec
             **names,
             "iss": VERCEL_CI_OIDC_ISSUER_URL,
             "task": publisher.task,
-            "ref": publisher.ref,
+            "ref": "refs/heads/main",
             "team_id": "team_reclaimed",
             "repository_id": "github:2",
         }

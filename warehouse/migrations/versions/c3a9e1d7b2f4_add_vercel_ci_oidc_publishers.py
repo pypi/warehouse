@@ -20,7 +20,6 @@ def _publisher_columns():
         sa.Column("team_name", sa.String(), nullable=False),
         sa.Column("repository", sa.String(), nullable=False),
         sa.Column("task", sa.String(), nullable=False),
-        sa.Column("ref", sa.String(), nullable=False),
     ]
 
 
@@ -47,7 +46,6 @@ def upgrade():
             "team_name",
             "repository",
             "task",
-            "ref",
             name="_vercel_ci_oidc_publisher_uc",
         ),
     )
@@ -61,7 +59,6 @@ def upgrade():
             "team_name",
             "repository",
             "task",
-            "ref",
             name="_pending_vercel_ci_oidc_publisher_uc",
         ),
     )

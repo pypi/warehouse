@@ -77,26 +77,25 @@ class TestVercelCIPublisher:
     def test_stored_claims(self):
         publisher = VercelCIPublisher()
         assert publisher.stored_claims(new_signed_claims()) == {
+            "ref": REF,
             "invocation_id": "inv_1",
             "invocation_attempt": 1,
         }
         assert publisher.stored_claims() == {
+            "ref": None,
             "invocation_id": None,
             "invocation_attempt": None,
         }
 
     def test_str_and_admin_details(self):
         publisher = VercelCIPublisher(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
-        assert str(publisher) == (
-            "acme: github.com/acme/widgets widgets#publish @ refs/heads/main"
-        )
+        assert str(publisher) == ("acme: github.com/acme/widgets widgets#publish")
         assert publisher.admin_details == [
             ("Team", TEAM_NAME),
             ("Repository", REPOSITORY),
             ("Task", TASK),
-            ("Ref", REF),
         ]
 
     def test_all_claims_accounted_for(self):
@@ -110,26 +109,51 @@ class TestVercelCIPublisher:
 
     def test_verify_claims(self, unused_jti_service):
         publisher = VercelCIPublisher(
-            team_name=TEAM_NAME,
-            repository="github.com/Acme/Widgets",
-            task=TASK,
-            ref="refs/heads/release/v1",
+            team_name=TEAM_NAME, repository="github.com/Acme/Widgets", task=TASK
         )
-        service = unused_jti_service
-        assert publisher.verify_claims(
-            new_signed_claims(ref="refs/heads/release/v1"), service
+        assert publisher.verify_claims(new_signed_claims(), unused_jti_service)
+        with pytest.raises(InvalidPublisherError):
+            publisher.verify_claims(
+                new_signed_claims(team_name="other"), unused_jti_service
+            )
+
+    @pytest.mark.parametrize(
+        "publisher_class", [VercelCIPublisher, PendingVercelCIPublisher]
+    )
+    @pytest.mark.parametrize(
+        ("ref", "valid"),
+        [
+            ("refs/heads/main", True),
+            ("refs/heads/feature/x", True),
+            ("refs/tags/v1.0.0", True),
+            ("refs/pull/1/head", False),
+            ("refs/pull/1/merge", False),
+            ("main", False),
+            ("", False),
+        ],
+    )
+    def test_verify_claims_accepts_only_branches_and_tags(
+        self, mocker, unused_jti_service, publisher_class, ref, valid
+    ):
+        publisher = publisher_class(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
-        with pytest.raises(InvalidPublisherError):
-            publisher.verify_claims(new_signed_claims(ref=REF), service)
-        with pytest.raises(InvalidPublisherError):
-            publisher.verify_claims(new_signed_claims(team_name="other"), service)
+        mocker.patch.object(
+            PendingVercelCIPublisher, "_existing_publisher", return_value=None
+        )
+        claims = new_signed_claims(ref=ref)
+        if valid:
+            assert publisher.verify_claims(claims, unused_jti_service)
+        else:
+            with pytest.raises(InvalidPublisherError, match="only from branches"):
+                publisher.verify_claims(claims, unused_jti_service)
 
     @pytest.mark.parametrize(
         "publisher_class", [VercelCIPublisher, PendingVercelCIPublisher]
     )
     def test_verify_claims_rejects_reused_token(self, mocker, publisher_class):
         publisher = publisher_class(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         service = mocker.Mock(jwt_identifier_exists=mocker.Mock(return_value=True))
         claims = new_signed_claims()
@@ -139,7 +163,7 @@ class TestVercelCIPublisher:
 
     def test_verify_claims_records_ids_on_first_use(self, unused_jti_service):
         publisher = VercelCIPublisher(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         assert publisher.team_id is None
         assert publisher.repository_id is None
@@ -157,11 +181,11 @@ class TestVercelCIPublisher:
         self, unused_jti_service
     ):
         publisher = VercelCIPublisher(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         with pytest.raises(InvalidPublisherError):
             publisher.verify_claims(
-                new_signed_claims(ref="refs/heads/dev"), unused_jti_service
+                new_signed_claims(ref="refs/pull/1/head"), unused_jti_service
             )
         assert publisher.team_id is None
         assert publisher.repository_id is None
@@ -175,7 +199,6 @@ class TestVercelCIPublisher:
             team_name=TEAM_NAME,
             repository=REPOSITORY,
             task=TASK,
-            ref=REF,
             team_id=TEAM_ID,
             repository_id=REPOSITORY_ID,
         )
@@ -197,36 +220,24 @@ class TestVercelCIPublisher:
     def test_check_repository(self, ground_truth, claim, valid):
         assert _check_repository(ground_truth, claim, SignedClaims({})) is valid
 
-    @pytest.mark.parametrize("other_ref", ["refs/heads/*", "refs/heads/main*", "*"])
-    def test_lookup_by_claims_does_not_expand_patterns(self, db_request, other_ref):
-        VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=other_ref
-        )
-        with pytest.raises(InvalidPublisherError):
-            VercelCIPublisher.lookup_by_claims(db_request.db, new_signed_claims())
-
+    @pytest.mark.parametrize("ref", [REF, "refs/heads/dev", "refs/tags/v1.0.0"])
+    def test_lookup_by_claims(self, db_request, ref):
         publisher = VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
-        assert (
-            VercelCIPublisher.lookup_by_claims(
-                db_request.db, new_signed_claims(repository="github.com/Acme/Widgets")
-            )
-            == publisher
-        )
+        claims = new_signed_claims(repository="github.com/Acme/Widgets", ref=ref)
+        assert VercelCIPublisher.lookup_by_claims(db_request.db, claims) == publisher
 
     def test_lookup_by_claims_not_found(self, db_request):
-        VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
-        )
+        VercelCIPublisherFactory(team_name=TEAM_NAME, repository=REPOSITORY, task=TASK)
         with pytest.raises(InvalidPublisherError):
             VercelCIPublisher.lookup_by_claims(
-                db_request.db, new_signed_claims(ref="refs/pull/1/head")
+                db_request.db, new_signed_claims(task="widgets#test")
             )
 
     def test_find_publisher_by_issuer(self, db_request):
         publisher = VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         assert (
             utils.find_publisher_by_issuer(
@@ -243,32 +254,27 @@ class TestVercelCIPublisher:
         assert publisher.repository == REPOSITORY
 
     def test_repository_case_does_not_allow_duplicates(self, db_request):
-        VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
-        )
+        VercelCIPublisherFactory(team_name=TEAM_NAME, repository=REPOSITORY, task=TASK)
         with pytest.raises(psycopg.errors.UniqueViolation):
             VercelCIPublisherFactory(
                 team_name=TEAM_NAME,
                 repository="github.com/Acme/Widgets",
                 task=TASK,
-                ref=REF,
             )
 
     def test_exists(self, db_request):
         publisher = VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         assert VercelCIPublisher(
             team_name=TEAM_NAME,
             repository="github.com/ACME/widgets",
             task=TASK,
-            ref=REF,
         ).exists(db_request.db)
         assert not VercelCIPublisher(
             team_name=TEAM_NAME,
             repository=REPOSITORY,
-            task=TASK,
-            ref="refs/heads/dev",
+            task="widgets#test",
         ).exists(db_request.db)
         assert publisher.exists(db_request.db)
 
@@ -281,7 +287,6 @@ class TestPendingVercelCIPublisher:
             "team_name": TEAM_NAME,
             "repository": REPOSITORY,
             "task": TASK,
-            "ref": REF,
         }
         pending = PendingVercelCIPublisherFactory(**names)
         unused_jti_service.db = db_request.db
@@ -296,7 +301,7 @@ class TestPendingVercelCIPublisher:
 
     def test_reify_creates(self, db_request):
         pending = PendingVercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         publisher = pending.reify(db_request.db)
 
@@ -307,14 +312,13 @@ class TestPendingVercelCIPublisher:
             REPOSITORY,
             TASK,
         )
-        assert publisher.ref == REF
 
     def test_reify_reuses_existing(self, db_request):
         existing = VercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         pending = PendingVercelCIPublisherFactory(
-            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK
         )
         assert pending.reify(db_request.db) == existing
         assert pending in db_request.db.deleted

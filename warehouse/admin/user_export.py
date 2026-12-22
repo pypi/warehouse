@@ -1061,7 +1061,7 @@ _PUBLISHER_SPECIFIER_FIELDS: dict[type[PendingOIDCPublisher], tuple[str, ...]] =
         "actor",
         "actor_id",
     ),
-    PendingVercelCIPublisher: ("team_name", "repository", "task", "ref"),
+    PendingVercelCIPublisher: ("team_name", "repository", "task"),
 }
 
 

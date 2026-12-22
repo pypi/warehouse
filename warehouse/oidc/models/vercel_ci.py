@@ -34,6 +34,18 @@ def _check_repository(
     return bool(signed_claim) and ground_truth == signed_claim.lower()
 
 
+def _check_ref(
+    _ground_truth: str, signed_claim: str, _all_signed_claims: SignedClaims, **_kwargs
+) -> bool:
+    # Runs for fork pull requests have a `refs/pull/<number>/head` ref.
+    if not signed_claim.startswith(("refs/heads/", "refs/tags/")):
+        raise InvalidPublisherError(
+            f"Publishing from {signed_claim!r} is not supported, only from "
+            "branches and tags"
+        )
+    return True
+
+
 class VercelCIPublisherMixin:
     """
     Common functionality for both pending and concrete Vercel CI OIDC publishers.
@@ -45,8 +57,6 @@ class VercelCIPublisherMixin:
     repository: Mapped[str] = mapped_column(String, nullable=False)
     # The Turborepo task, e.g. `widgets#publish`.
     task: Mapped[str] = mapped_column(String, nullable=False)
-    # The full Git ref, e.g. `refs/heads/main`.
-    ref: Mapped[str] = mapped_column(String, nullable=False)
 
     @validates("repository")
     def _lowercase_repository(self, _key: str, repository: str) -> str:
@@ -57,7 +67,7 @@ class VercelCIPublisherMixin:
         "team_name": oidccore.check_claim_binary(str.__eq__),
         "repository": _check_repository,
         "task": oidccore.check_claim_binary(str.__eq__),
-        "ref": oidccore.check_claim_binary(str.__eq__),
+        "ref": _check_ref,
         "jti": oidccore.check_existing_jti,
     }
 
@@ -72,6 +82,11 @@ class VercelCIPublisherMixin:
     }
 
     __unchecked_claims__ = {"client_id", "act"}
+
+    @property
+    def ref(self) -> str:
+        """Placeholder value for ref (not used)."""
+        return "placeholder"
 
     @property
     def jti(self) -> str:
@@ -92,12 +107,13 @@ class VercelCIPublisherMixin:
     def stored_claims(self, claims: SignedClaims | None = None) -> dict:
         claims_obj = claims or SignedClaims({})
         return {
+            "ref": claims_obj.get("ref"),
             "invocation_id": claims_obj.get("invocation_id"),
             "invocation_attempt": claims_obj.get("invocation_attempt"),
         }
 
     def __str__(self) -> str:
-        return f"{self.team_name}: {self.repository} {self.task} @ {self.ref}"
+        return f"{self.team_name}: {self.repository} {self.task}"
 
     def exists(self, session: Session) -> bool:
         return session.query(
@@ -106,7 +122,6 @@ class VercelCIPublisherMixin:
                     self.__class__.team_name == self.team_name,
                     self.__class__.repository == self.repository,
                     self.__class__.task == self.task,
-                    self.__class__.ref == self.ref,
                 )
             )
         ).scalar()
@@ -117,7 +132,6 @@ class VercelCIPublisherMixin:
             ("Team", self.team_name),
             ("Repository", self.repository),
             ("Task", self.task),
-            ("Ref", self.ref),
         ]
 
     @classmethod
@@ -126,7 +140,6 @@ class VercelCIPublisherMixin:
             team_name=signed_claims["team_name"],
             repository=signed_claims["repository"].lower(),
             task=signed_claims["task"],
-            ref=signed_claims["ref"],
         )
         if publisher := query.with_session(session).one_or_none():
             return publisher
@@ -141,7 +154,6 @@ class VercelCIPublisher(VercelCIPublisherMixin, OIDCPublisher):
             "team_name",
             "repository",
             "task",
-            "ref",
             name="_vercel_ci_oidc_publisher_uc",
         ),
     )
@@ -192,7 +204,6 @@ class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
             "team_name",
             "repository",
             "task",
-            "ref",
             name="_pending_vercel_ci_oidc_publisher_uc",
         ),
     )
@@ -208,7 +219,6 @@ class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
                 team_name=self.team_name,
                 repository=self.repository,
                 task=self.task,
-                ref=self.ref,
             )
             .one_or_none()
         )
@@ -232,7 +242,6 @@ class PendingVercelCIPublisher(VercelCIPublisherMixin, PendingOIDCPublisher):
             team_name=self.team_name,
             repository=self.repository,
             task=self.task,
-            ref=self.ref,
         )
 
         session.delete(self)

@@ -134,7 +134,6 @@ class VercelCIPublisherFactory(WarehouseFactory):
     team_name = factory.Faker("slug")
     repository = factory.Faker("pystr", max_chars=12, prefix="github.com/acme/")
     task = "widgets#publish"
-    ref = "refs/heads/main"
 
 
 class PendingVercelCIPublisherFactory(WarehouseFactory):
@@ -146,5 +145,4 @@ class PendingVercelCIPublisherFactory(WarehouseFactory):
     team_name = factory.Faker("slug")
     repository = factory.Faker("pystr", max_chars=12, prefix="github.com/acme/")
     task = "widgets#publish"
-    ref = "refs/heads/main"
     added_by = factory.SubFactory(UserFactory)
