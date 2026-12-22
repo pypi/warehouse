@@ -84,6 +84,7 @@ class VercelCIPublisherMixin:
         "repository": _check_repository,
         "task": oidccore.check_claim_binary(str.__eq__),
         "ref": _check_ref,
+        "jti": oidccore.check_existing_jti,
     }
 
     __required_unverifiable_claims__: set[str] = {
@@ -97,6 +98,11 @@ class VercelCIPublisherMixin:
     }
 
     __unchecked_claims__ = {"client_id", "act"}
+
+    @property
+    def jti(self) -> str:
+        """Placeholder value for JTI."""
+        return "placeholder"
 
     @property
     def publisher_name(self) -> str:

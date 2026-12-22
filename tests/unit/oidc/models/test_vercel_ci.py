@@ -8,7 +8,7 @@ from tests.common.db.oidc import (
     VercelCIPublisherFactory,
 )
 from warehouse.oidc import utils
-from warehouse.oidc.errors import InvalidPublisherError
+from warehouse.oidc.errors import InvalidPublisherError, ReusedTokenError
 from warehouse.oidc.interfaces import SignedClaims
 from warehouse.oidc.models.vercel_ci import (
     PendingVercelCIPublisher,
@@ -52,9 +52,15 @@ def new_signed_claims(
             "client_id": "vercel-ci",
             "invocation_id": "inv_1",
             "invocation_attempt": 1,
+            "jti": "6ec5b1c0-7f0e-4d5c-9d3a-1f2b3c4d5e6f",
             "act": {"aud": "https://oidc.vercel.com/~token", "iat": 0},
         }
     )
+
+
+@pytest.fixture
+def unused_jti_service(mocker):
+    return mocker.Mock(jwt_identifier_exists=mocker.Mock(return_value=False))
 
 
 class TestVercelCIPublisher:
@@ -103,14 +109,14 @@ class TestVercelCIPublisher:
         with pytest.raises(InvalidPublisherError):
             VercelCIPublisher.check_claims_existence(claims)
 
-    def test_verify_claims(self, mocker):
+    def test_verify_claims(self, unused_jti_service):
         publisher = VercelCIPublisher(
             team_name=TEAM_NAME,
             repository="github.com/Acme/Widgets",
             task=TASK,
             ref="refs/heads/release/*",
         )
-        service = mocker.Mock()
+        service = unused_jti_service
         assert publisher.verify_claims(
             new_signed_claims(ref="refs/heads/release/v1"), service
         )
@@ -119,29 +125,44 @@ class TestVercelCIPublisher:
         with pytest.raises(InvalidPublisherError):
             publisher.verify_claims(new_signed_claims(team_name="other"), service)
 
-    def test_verify_claims_records_ids_on_first_use(self, mocker):
+    @pytest.mark.parametrize(
+        "publisher_class", [VercelCIPublisher, PendingVercelCIPublisher]
+    )
+    def test_verify_claims_rejects_reused_token(self, mocker, publisher_class):
+        publisher = publisher_class(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+        )
+        service = mocker.Mock(jwt_identifier_exists=mocker.Mock(return_value=True))
+        claims = new_signed_claims()
+        with pytest.raises(ReusedTokenError):
+            publisher.verify_claims(claims, service)
+        service.jwt_identifier_exists.assert_called_once_with(claims["jti"])
+
+    def test_verify_claims_records_ids_on_first_use(self, unused_jti_service):
         publisher = VercelCIPublisher(
             team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
         )
         assert publisher.team_id is None
         assert publisher.repository_id is None
 
-        assert publisher.verify_claims(new_signed_claims(), mocker.Mock())
+        assert publisher.verify_claims(new_signed_claims(), unused_jti_service)
         assert publisher.team_id == TEAM_ID
         assert publisher.repository_id == REPOSITORY_ID
         assert publisher.admin_details[-2:] == [
             ("Team ID", TEAM_ID),
             ("Repository ID", REPOSITORY_ID),
         ]
-        assert publisher.verify_claims(new_signed_claims(), mocker.Mock())
+        assert publisher.verify_claims(new_signed_claims(), unused_jti_service)
 
-    def test_verify_claims_does_not_record_ids_of_rejected_token(self, mocker):
+    def test_verify_claims_does_not_record_ids_of_rejected_token(
+        self, unused_jti_service
+    ):
         publisher = VercelCIPublisher(
             team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
         )
         with pytest.raises(InvalidPublisherError):
             publisher.verify_claims(
-                new_signed_claims(ref="refs/heads/dev"), mocker.Mock()
+                new_signed_claims(ref="refs/heads/dev"), unused_jti_service
             )
         assert publisher.team_id is None
         assert publisher.repository_id is None
@@ -150,7 +171,7 @@ class TestVercelCIPublisher:
         "reclaimed",
         [{"team_id": "team_other"}, {"repository_id": "github:other"}],
     )
-    def test_verify_claims_rejects_reclaimed_names(self, mocker, reclaimed):
+    def test_verify_claims_rejects_reclaimed_names(self, unused_jti_service, reclaimed):
         publisher = VercelCIPublisher(
             team_name=TEAM_NAME,
             repository=REPOSITORY,
@@ -160,7 +181,7 @@ class TestVercelCIPublisher:
             repository_id=REPOSITORY_ID,
         )
         with pytest.raises(InvalidPublisherError, match="does not match the ID"):
-            publisher.verify_claims(new_signed_claims(**reclaimed), mocker.Mock())
+            publisher.verify_claims(new_signed_claims(**reclaimed), unused_jti_service)
         assert publisher.team_id == TEAM_ID
         assert publisher.repository_id == REPOSITORY_ID
 
@@ -339,7 +360,9 @@ class TestPendingVercelCIPublisher:
         pending = PendingVercelCIPublisherFactory(
             team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref="refs/heads/*"
         )
-        service = mocker.Mock(db=db_request.db)
+        service = mocker.Mock(
+            db=db_request.db, jwt_identifier_exists=mocker.Mock(return_value=False)
+        )
 
         assert pending.verify_claims(new_signed_claims(), service)
         with pytest.raises(InvalidPublisherError, match="does not match the ID"):

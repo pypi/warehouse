@@ -492,6 +492,7 @@ def test_mint_token_pending_vercel_ci_publisher_reclaimed_name_creates_no_projec
         metrics,
     )
     mocker.patch.object(oidc_service, "verify_jwt_signature", return_value=claims)
+    mocker.patch.object(oidc_service, "jwt_identifier_exists", return_value=False)
 
     resp = views.mint_token(oidc_service, "token", claims["iss"], db_request)
 
