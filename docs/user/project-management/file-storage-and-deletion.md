@@ -12,12 +12,12 @@ to delete a project, release, or file.
 
 - Warehouse, the software behind PyPI, stores project, release, and file
   metadata in its database. This information is used to present project pages
-  and the [index APIs](https://docs.pypi.org/api/index-api/) used by installers.
+  and the [index APIs](../api/index-api.md) used by installers.
 - Distribution files, such as wheels and source distributions, are stored in
   object storage. Uploads go to archive storage and are copied asynchronously
-  to storage used to serve downloads. See the [system architecture](architecture.md)
+  to storage used to serve downloads. See the [system architecture](https://dev.pypi.org/architecture/)
   for the production storage and CDN setup.
-- PyPI also publishes [BigQuery datasets](https://docs.pypi.org/api/bigquery/) containing
+- PyPI also publishes [BigQuery datasets](../api/bigquery.md) containing
   download statistics and distribution metadata. These datasets are separate
   from Warehouse's database and file storage.
 
@@ -37,7 +37,7 @@ These actions can break installations that depend on the deleted files or
 versions. Deletion is permanent: PyPI administrators cannot restore a deleted
 project, release, or file. PyPI also keeps a registry of used filenames, so a
 deleted file cannot be uploaded again with the same filename, even if the
-project is recreated. See [publishing troubleshooting](https://docs.pypi.org/publishing/troubleshooting/#why-am-i-getting-a-filename-or-contents-already-exists-or-filename-has-been-previously-used-error)
+project is recreated. See [publishing troubleshooting](../publishing/troubleshooting.md#why-am-i-getting-a-filename-or-contents-already-exists-or-filename-has-been-previously-used-error)
 for details.
 
 Removing a database record does not necessarily erase all copies of the file.
@@ -49,12 +49,12 @@ Some records also remain after deletion. For example, PyPI retains used
 filenames to prevent their reuse, and rows in the public BigQuery distribution
 metadata table are not removed when a release or project is deleted. Download
 statistics are collected separately from the current project and file records.
-See [BigQuery datasets](https://docs.pypi.org/api/bigquery/) for more information.
+See [BigQuery datasets](../api/bigquery.md) for more information.
 
 ## Alternatives to deletion
 
-For a broken or vulnerable release, consider [yanking](https://docs.pypi.org/project-management/yanking/) first.
+For a broken or vulnerable release, consider [yanking](yanking.md) first.
 Yanking tells installers to avoid a release in most circumstances while keeping
 its files available for users who need them. To indicate that a project is no
 longer maintained while keeping its existing releases installable, consider
-[archiving the project](https://docs.pypi.org/project-management/archiving-projects/).
+[archiving the project](archiving-projects.md).

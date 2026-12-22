@@ -9,7 +9,7 @@ Deletion of a project, release or file on PyPI is permanent and irreversible, wi
 
 Instead of deleting projects, we recommend project owners [archive projects instead](archiving-projects.md).
 
-For more information about deletion and retained data, see [File Storage and Deletion](https://dev.pypi.org/file-storage-and-deletion/).
+For more information about deletion and retained data, see [File Storage and Deletion](file-storage-and-deletion.md).
 
 ## Where does PyPI get its data on project vulnerabilities from, and how can I correct it?
 PyPI receives reports on vulnerabilities in the packages hosted on it from the [Open Source Vulnerabilities project](https://osv.dev/), which in turn ingests vulnerabilities from the [Python Packaging Advisory Database](https://github.com/pypa/advisory-database).
