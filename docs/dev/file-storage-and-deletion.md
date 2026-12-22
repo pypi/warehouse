@@ -14,7 +14,9 @@ to delete a project, release, or file.
   metadata in its database. This information is used to present project pages
   and the [index APIs](https://docs.pypi.org/api/index-api/) used by installers.
 - Distribution files, such as wheels and source distributions, are stored in
-  object storage. PyPI keeps an archive copy and a copy used to serve downloads.
+  object storage. Uploads go to archive storage and are copied asynchronously
+  to storage used to serve downloads. See the [system architecture](architecture.md)
+  for the production storage and CDN setup.
 - PyPI also publishes [BigQuery datasets](https://docs.pypi.org/api/bigquery/) containing
   download statistics and distribution metadata. These datasets are separate
   from Warehouse's database and file storage.
@@ -27,6 +29,9 @@ the release and its file records; other releases in the project are unaffected.
 Deleting a project removes the project and its releases and file records from
 Warehouse, so the project is no longer listed in the index. Its name becomes
 available for another PyPI user to register.
+
+Index responses may be cached, so clients can temporarily see older listings.
+Warehouse also records deletion actions in its journal.
 
 These actions can break installations that depend on the deleted files or
 versions. Deletion is permanent: PyPI administrators cannot restore a deleted
