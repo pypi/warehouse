@@ -117,6 +117,7 @@ nav:
       - UI Principles: ui-principles.md
   - Architecture:
       - System Architecture: architecture.md
+      - File Storage and Deletion: file-storage-and-deletion.md
       - Warehouse Codebase: application.md
       - Patterns: development/patterns.md
       - Legacy URL Structure: development/legacy-application-structure.md
