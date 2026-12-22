@@ -29,6 +29,18 @@ def upgrade():
         "vercel_ci_oidc_publishers",
         sa.Column("id", sa.UUID(), nullable=False),
         *_publisher_columns(),
+        sa.Column(
+            "team_id",
+            sa.String(),
+            nullable=True,
+            comment="Vercel team ID, recorded from the first accepted token",
+        ),
+        sa.Column(
+            "repository_id",
+            sa.String(),
+            nullable=True,
+            comment="Source repository ID, recorded from the first accepted token",
+        ),
         sa.ForeignKeyConstraint(["id"], ["oidc_publishers.id"]),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(

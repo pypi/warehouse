@@ -21,6 +21,8 @@ TEAM_NAME = "acme"
 REPOSITORY = "github.com/acme/widgets"
 TASK = "widgets#publish"
 REF = "refs/heads/main"
+TEAM_ID = "team_123"
+REPOSITORY_ID = "github:456"
 
 
 def new_signed_claims(
@@ -28,6 +30,8 @@ def new_signed_claims(
     repository: str = REPOSITORY,
     task: str = TASK,
     ref: str = REF,
+    team_id: str = TEAM_ID,
+    repository_id: str = REPOSITORY_ID,
 ) -> SignedClaims:
     return SignedClaims(
         {
@@ -37,10 +41,10 @@ def new_signed_claims(
             "nbf": 0,
             "exp": 0,
             "sub": ("team:team_123:repo:github:456:ref:refs/heads/main:task:tskd1_789"),
-            "owner_id": "team_123",
-            "team_id": "team_123",
+            "owner_id": team_id,
+            "team_id": team_id,
             "team_name": team_name,
-            "repository_id": "github:456",
+            "repository_id": repository_id,
             "repository": repository,
             "task_definition_id": "tskd1_789",
             "task": task,
@@ -114,6 +118,51 @@ class TestVercelCIPublisher:
             publisher.verify_claims(new_signed_claims(ref=REF), service)
         with pytest.raises(InvalidPublisherError):
             publisher.verify_claims(new_signed_claims(team_name="other"), service)
+
+    def test_verify_claims_records_ids_on_first_use(self, mocker):
+        publisher = VercelCIPublisher(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+        )
+        assert publisher.team_id is None
+        assert publisher.repository_id is None
+
+        assert publisher.verify_claims(new_signed_claims(), mocker.Mock())
+        assert publisher.team_id == TEAM_ID
+        assert publisher.repository_id == REPOSITORY_ID
+        assert publisher.admin_details[-2:] == [
+            ("Team ID", TEAM_ID),
+            ("Repository ID", REPOSITORY_ID),
+        ]
+        assert publisher.verify_claims(new_signed_claims(), mocker.Mock())
+
+    def test_verify_claims_does_not_record_ids_of_rejected_token(self, mocker):
+        publisher = VercelCIPublisher(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+        )
+        with pytest.raises(InvalidPublisherError):
+            publisher.verify_claims(
+                new_signed_claims(ref="refs/heads/dev"), mocker.Mock()
+            )
+        assert publisher.team_id is None
+        assert publisher.repository_id is None
+
+    @pytest.mark.parametrize(
+        "reclaimed",
+        [{"team_id": "team_other"}, {"repository_id": "github:other"}],
+    )
+    def test_verify_claims_rejects_reclaimed_names(self, mocker, reclaimed):
+        publisher = VercelCIPublisher(
+            team_name=TEAM_NAME,
+            repository=REPOSITORY,
+            task=TASK,
+            ref=REF,
+            team_id=TEAM_ID,
+            repository_id=REPOSITORY_ID,
+        )
+        with pytest.raises(InvalidPublisherError, match="does not match the ID"):
+            publisher.verify_claims(new_signed_claims(**reclaimed), mocker.Mock())
+        assert publisher.team_id == TEAM_ID
+        assert publisher.repository_id == REPOSITORY_ID
 
     @pytest.mark.parametrize(
         ("ground_truth", "claim", "valid"),
@@ -273,6 +322,29 @@ class TestVercelCIPublisher:
 
 
 class TestPendingVercelCIPublisher:
+    # The second publisher is shadowed by the first, but would be reused by a
+    # pending publisher with the same ref.
+    @pytest.mark.parametrize("recorded_ref", [REF, "refs/heads/*"])
+    def test_verify_claims_checks_ids_of_existing_publishers(
+        self, mocker, db_request, recorded_ref
+    ):
+        for ref in (REF, "refs/heads/*"):
+            VercelCIPublisherFactory(
+                team_name=TEAM_NAME,
+                repository=REPOSITORY,
+                task=TASK,
+                ref=ref,
+                team_id=TEAM_ID if ref == recorded_ref else None,
+            )
+        pending = PendingVercelCIPublisherFactory(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref="refs/heads/*"
+        )
+        service = mocker.Mock(db=db_request.db)
+
+        assert pending.verify_claims(new_signed_claims(), service)
+        with pytest.raises(InvalidPublisherError, match="does not match the ID"):
+            pending.verify_claims(new_signed_claims(team_id="team_other"), service)
+
     def test_reify_creates(self, db_request):
         pending = PendingVercelCIPublisherFactory(
             team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
