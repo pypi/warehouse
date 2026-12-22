@@ -13,7 +13,7 @@ within a project in an organization account.
 
 ## Create a project
 
-*Actor: Any member of the organization*
+*Actor: Owner, Manager*
 
 * Click on **Your organizations**
 * Click on **Manage** for a specific organization
@@ -38,6 +38,10 @@ with the user will appear in the list.
 The ownership of the project has now shifted to the organization
 from the individual user. This action  is applicable only if the
 owner has pre-existing projects associated with their individual user account.
+Existing individual project collaborators generally keep their roles. The user
+adding the project has their individual project Owner role removed if they have
+one. Review access alongside organization owners and any team roles; see
+[how project permissions combine](../roles-entities.md#how-project-permissions-combine).
 
 ---
 
@@ -138,7 +142,9 @@ Individual owners and  maintainers will retain their permissions.
 
 The project can be transferred to any organization owned by the user.
 Teams within the organization will lose their collaboration permissions.
-Individual project owners and maintainers will retain their permissions.
+Other individual project owners and maintainers retain their roles. The user
+performing the transfer has their individual project Owner role removed if they
+have one; their access afterward depends on their roles in the new organization.
 
 ---
 
