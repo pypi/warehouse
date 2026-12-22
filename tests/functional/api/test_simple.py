@@ -7,6 +7,7 @@ import pytest
 from inline_snapshot import snapshot
 from pyramid.exceptions import PredicateMismatch
 from pyramid.httpexceptions import HTTPForbidden, HTTPServiceUnavailable
+from pyramid.interfaces import IBeforeRender
 
 from warehouse.api.simple import MIME_PYPI_SIMPLE_V1_JSON
 from warehouse.packaging.models import LifecycleStatus
@@ -81,10 +82,17 @@ def test_simple_404(webtest, accept, path):
 @pytest.mark.parametrize(
     "error", [HTTPForbidden, PredicateMismatch, HTTPServiceUnavailable]
 )
-def test_simple_view_error(webtest, mocker, error):
-    exc = error("Try again later.", headers={"Retry-After": "60"})
-    mocker.patch("warehouse.api.simple._simple_index", side_effect=exc)
-    resp = webtest.get("/simple/", status=exc.code)
+def test_simple_view_error(webtest, app_config_dbsession_from_env, error):
+    def raise_error(event):
+        raise error("Try again later.", headers={"Retry-After": "60"})
+
+    registry = app_config_dbsession_from_env.registry
+    registry.registerHandler(raise_error, (IBeforeRender,))
+    try:
+        resp = webtest.get("/simple/", status=error.code)
+    finally:
+        registry.unregisterHandler(raise_error, (IBeforeRender,))
+
     assert resp.json["detail"] == "Try again later."
     assert resp.headers["Retry-After"] == "60"
 
