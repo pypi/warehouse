@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import psycopg
 import pytest
 
 from tests.common.db.oidc import (
@@ -10,6 +11,7 @@ from warehouse.oidc import utils
 from warehouse.oidc.errors import InvalidPublisherError
 from warehouse.oidc.interfaces import SignedClaims
 from warehouse.oidc.models.vercel_ci import (
+    PendingVercelCIPublisher,
     VercelCIPublisher,
     _check_ref,
     _check_repository,
@@ -138,7 +140,7 @@ class TestVercelCIPublisher:
         ("ground_truth", "claim", "valid"),
         [
             (REPOSITORY, REPOSITORY, True),
-            ("github.com/Acme/Widgets", REPOSITORY, True),
+            (REPOSITORY, "github.com/Acme/Widgets", True),
             (REPOSITORY, "github.com/acme/other", False),
             (REPOSITORY, "", False),
             (REPOSITORY, None, False),
@@ -231,6 +233,25 @@ class TestVercelCIPublisher:
             )
             == publisher
         )
+
+    @pytest.mark.parametrize(
+        "publisher_class", [VercelCIPublisher, PendingVercelCIPublisher]
+    )
+    def test_repository_is_stored_lowercase(self, publisher_class):
+        publisher = publisher_class(repository="github.com/Acme/Widgets")
+        assert publisher.repository == REPOSITORY
+
+    def test_repository_case_does_not_allow_duplicates(self, db_request):
+        VercelCIPublisherFactory(
+            team_name=TEAM_NAME, repository=REPOSITORY, task=TASK, ref=REF
+        )
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            VercelCIPublisherFactory(
+                team_name=TEAM_NAME,
+                repository="github.com/Acme/Widgets",
+                task=TASK,
+                ref=REF,
+            )
 
     def test_exists(self, db_request):
         publisher = VercelCIPublisherFactory(

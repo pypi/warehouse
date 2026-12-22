@@ -9,8 +9,8 @@ from fnmatch import fnmatchcase
 from typing import Any, Self
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, and_, exists, func
-from sqlalchemy.orm import Mapped, Query, mapped_column
+from sqlalchemy import ForeignKey, String, UniqueConstraint, and_, exists
+from sqlalchemy.orm import Mapped, Query, mapped_column, validates
 
 import warehouse.oidc.models._core as oidccore
 
@@ -31,8 +31,7 @@ VERCEL_CI_OIDC_ISSUER_URL = "https://oidc.vercel.com/~vercel-ci"
 def _check_repository(
     ground_truth: str, signed_claim: str, _all_signed_claims: SignedClaims, **_kwargs
 ) -> bool:
-    # GitHub owner and repository names are case-insensitive.
-    return bool(signed_claim) and ground_truth.lower() == signed_claim.lower()
+    return bool(signed_claim) and ground_truth == signed_claim.lower()
 
 
 def _ref_patterns(ref: str) -> list[str]:
@@ -66,12 +65,17 @@ class VercelCIPublisherMixin:
 
     # The Vercel team slug, e.g. `acme`.
     team_name: Mapped[str] = mapped_column(String, nullable=False)
-    # The source repository, e.g. `github.com/acme/widgets`.
+    # The source repository in lowercase, e.g. `github.com/acme/widgets`.
     repository: Mapped[str] = mapped_column(String, nullable=False)
     # The Turborepo task, e.g. `widgets#publish`.
     task: Mapped[str] = mapped_column(String, nullable=False)
     # Glob patterns the Git ref must match, e.g. `refs/heads/main, refs/tags/v*`.
     ref: Mapped[str] = mapped_column(String, nullable=False)
+
+    @validates("repository")
+    def _lowercase_repository(self, _key: str, repository: str) -> str:
+        # GitHub owner and repository names are case-insensitive.
+        return repository.lower()
 
     __required_verifiable_claims__: dict[str, CheckClaimCallable[Any]] = {
         "team_name": oidccore.check_claim_binary(str.__eq__),
@@ -118,7 +122,7 @@ class VercelCIPublisherMixin:
             exists().where(
                 and_(
                     self.__class__.team_name == self.team_name,
-                    func.lower(self.__class__.repository) == self.repository.lower(),
+                    self.__class__.repository == self.repository,
                     self.__class__.task == self.task,
                     self.__class__.ref == self.ref,
                 )
@@ -140,7 +144,7 @@ class VercelCIPublisherMixin:
             Query(cls)
             .filter(
                 cls.team_name == signed_claims["team_name"],
-                func.lower(cls.repository) == signed_claims["repository"].lower(),
+                cls.repository == signed_claims["repository"].lower(),
                 cls.task == signed_claims["task"],
             )
             .with_session(session)
