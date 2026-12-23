@@ -21,12 +21,18 @@ from warehouse.oidc.models.google import (
     GooglePublisher,
     PendingGooglePublisher,
 )
+from warehouse.oidc.models.vercel_ci import (
+    VERCEL_CI_OIDC_ISSUER_URL,
+    PendingVercelCIPublisher,
+    VercelCIPublisher,
+)
 
 __all__ = [
     "ACTIVESTATE_OIDC_ISSUER_URL",
     "GITHUB_OIDC_ISSUER_URL",
     "GITLAB_OIDC_ISSUER_URL",
     "GOOGLE_OIDC_ISSUER_URL",
+    "VERCEL_CI_OIDC_ISSUER_URL",
     "ActiveStatePublisher",
     "GitHubPublisher",
     "GitLabPublisher",
@@ -37,4 +43,6 @@ __all__ = [
     "PendingGitLabPublisher",
     "PendingGooglePublisher",
     "PendingOIDCPublisher",
+    "PendingVercelCIPublisher",
+    "VercelCIPublisher",
 ]

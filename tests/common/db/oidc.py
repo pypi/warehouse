@@ -12,6 +12,8 @@ from warehouse.oidc.models import (
     PendingGitHubPublisher,
     PendingGitLabPublisher,
     PendingGooglePublisher,
+    PendingVercelCIPublisher,
+    VercelCIPublisher,
 )
 
 from .accounts import UserFactory
@@ -121,4 +123,26 @@ class PendingActiveStatePublisherFactory(WarehouseFactory):
     activestate_project_name = factory.Faker("pystr", max_chars=12)
     actor = factory.Faker("pystr", max_chars=12)
     actor_id = factory.Faker("uuid4")
+    added_by = factory.SubFactory(UserFactory)
+
+
+class VercelCIPublisherFactory(WarehouseFactory):
+    class Meta:
+        model = VercelCIPublisher
+
+    id = factory.Faker("uuid4", cast_to=None)
+    team_name = factory.Faker("slug")
+    repository = factory.Faker("pystr", max_chars=12, prefix="github.com/acme/")
+    task = "widgets#publish"
+
+
+class PendingVercelCIPublisherFactory(WarehouseFactory):
+    class Meta:
+        model = PendingVercelCIPublisher
+
+    id = factory.Faker("uuid4", cast_to=None)
+    project_name = "fake-nonexistent-project"
+    team_name = factory.Faker("slug")
+    repository = factory.Faker("pystr", max_chars=12, prefix="github.com/acme/")
+    task = "widgets#publish"
     added_by = factory.SubFactory(UserFactory)

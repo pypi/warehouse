@@ -719,6 +719,7 @@ def _enable_all_oidc_providers(webtest):
         AdminFlagValue.DISALLOW_GITLAB_OIDC,
         AdminFlagValue.DISALLOW_GITHUB_OIDC,
         AdminFlagValue.DISALLOW_GOOGLE_OIDC,
+        AdminFlagValue.DISALLOW_VERCEL_CI_OIDC,
     )
     original_flag_values = {}
     db_sess = webtest.extra_environ["warehouse.db_session"]
