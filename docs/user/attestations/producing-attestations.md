@@ -24,8 +24,9 @@ Before uploading attestations to the index, please:
     <h3 id="the-easy-way">The easy way</h3>
 
     If you publish to PyPI with [`pypa/gh-action-pypi-publish`][gh-action-pypi-publish]
-    (the official PyPA action), attestations are generated and uploaded automatically
-    by default, with no additional configuration necessary.
+    (the official PyPA action) or with `uv publish --attestations automatic`,
+    attestations are generated and uploaded automatically by default,
+    with no additional configuration necessary.
 
     <h3>The manual way</h3>
 
@@ -112,6 +113,9 @@ Before uploading attestations to the index, please:
     ```bash
     twine upload --attestations dist/*
     ```
+
+    `uv publish` includes these attestations automatically, if either generated
+    by uv or included in the publish files (with `dist/*` as default).
 
     See PyPI's [legacy upload API documentation] for adding attestations to a file
     upload at the upload API level.
