@@ -118,6 +118,7 @@ nav:
       - "project_metadata.md"
       - "archives.md"
       - "project-management/storage-limits.md"
+      - "project-management/file-storage-and-deletion.md"
       - "project-management/managing-collaborators.md"
       - "project-management/yanking.md"
       - "project-management/archiving-projects.md"

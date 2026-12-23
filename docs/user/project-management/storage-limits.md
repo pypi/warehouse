@@ -76,8 +76,8 @@ HTTPError: 400 Client Error: Project size too large. Limit for project 'samplepr
 
 !!! warning
 
-    Deleting releases and files from your project is permanent and cannot be undone
-    without administrative intervention.
+    Deleting releases and files from your project is permanent and cannot be undone.
+    See [File Storage and Deletion](file-storage-and-deletion.md) for details.
 
 !!! warning
 
