@@ -5,8 +5,9 @@ import typing
 
 from uuid import UUID
 
+from packaging.utils import canonicalize_name
 from psycopg.errors import UniqueViolation
-from sqlalchemy import delete, func, orm, select
+from sqlalchemy import delete, func, literal, or_, orm, select
 from sqlalchemy.exc import NoResultFound
 from zope.interface import implementer
 
@@ -22,6 +23,8 @@ from warehouse.observations.models import ObservationKind
 from warehouse.organizations.checks import reachable_email
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceGrant,
     Organization,
     OrganizationApplication,
     OrganizationApplicationStatus,
@@ -37,10 +40,20 @@ from warehouse.organizations.models import (
     Team,
     TeamProjectRole,
     TeamRole,
+    covered_by_namespace,
+    namespace_covers,
 )
 from warehouse.subscriptions.models import StripeSubscription, StripeSubscriptionItem
 
 NAME_FIELD = "name"
+
+
+class NamespaceConflictError(Exception):
+    """
+    Raised when a namespace overlaps an existing one, or when deleting a grant
+    would leave a namespace without an owner.
+    """
+
 
 # Competing applications declined when another application for the name is approved.
 DECLINED_ON_APPROVAL_STATUSES = frozenset(
@@ -597,6 +610,10 @@ class DatabaseOrganizationService:
                 self.db.query(StripeSubscription).filter(
                     StripeSubscription.id == subscription.id
                 ).delete()
+        # Release namespaces owned by the organization
+        for grant in organization.namespace_grants:
+            if grant.is_owner:
+                self.db.delete(grant.namespace)
         # Delete teams (and related data)
         self.delete_teams_by_organization(organization_id)
         # Delete organization
@@ -725,6 +742,118 @@ class DatabaseOrganizationService:
         )
 
         self.db.delete(organization_project)
+
+    def get_namespace(self, namespace_id):
+        """
+        Return the namespace for the given id, or None.
+        """
+        return self.db.get(Namespace, namespace_id)
+
+    def get_namespace_by_name(self, name):
+        """
+        Return the namespace whose normalized name matches ``name``, or None.
+        """
+        return self.db.scalars(
+            select(Namespace).where(
+                Namespace.normalized_name == canonicalize_name(name)
+            )
+        ).one_or_none()
+
+    def find_covering_namespace(self, normalized_name):
+        """
+        Return the namespace covering ``normalized_name`` at a hyphen-component
+        boundary, or None. Namespaces never overlap, so there is at most one.
+        """
+        return self.db.scalars(
+            select(Namespace).where(
+                namespace_covers(Namespace.normalized_name, normalized_name)
+            )
+        ).first()
+
+    def add_namespace(self, name, *, is_open=False):
+        """
+        Reserve a new namespace. Raises ``NamespaceConflictError`` if it overlaps
+        any existing namespace, since PEP 752 forbids nested namespaces.
+        """
+        # Serialize reservations so that two concurrent overlapping ones, such
+        # as ``foo`` and ``foo-bar``, cannot both pass the overlap check.
+        self.db.execute(select(func.pg_advisory_xact_lock(literal(752))))
+        normalized_name = canonicalize_name(name)
+        conflict = self.db.scalars(
+            select(Namespace).where(
+                or_(
+                    covered_by_namespace(Namespace.normalized_name, normalized_name),
+                    namespace_covers(Namespace.normalized_name, normalized_name),
+                )
+            )
+        ).first()
+        if conflict is not None:
+            raise NamespaceConflictError(
+                f"Namespace {name!r} overlaps existing namespace "
+                f"{conflict.normalized_name!r}"
+            )
+
+        namespace = Namespace(name=name, is_open=is_open)
+        self.db.add(namespace)
+        self.db.flush()  # ast-grep-ignore: db-flush -- namespace.normalized_name
+        return namespace
+
+    def delete_namespace(self, namespace_id):
+        """
+        Delete a namespace along with all of its grants.
+        """
+        self.db.delete(self.get_namespace(namespace_id))
+
+    def get_namespace_grant(self, grant_id):
+        """
+        Return the namespace grant for the given id, or None.
+        """
+        return self.db.get(NamespaceGrant, grant_id)
+
+    def add_namespace_grant(self, namespace_id, organization_id, *, is_owner=False):
+        """
+        Grant an organization a claim on a namespace.
+        """
+        grant = NamespaceGrant(
+            namespace_id=namespace_id,
+            organization_id=organization_id,
+            is_owner=is_owner,
+        )
+        self.db.add(grant)
+        return grant
+
+    def delete_namespace_grant(self, grant_id):
+        """
+        Delete a namespace grant. Raises ``NamespaceConflictError`` for the last
+        owner grant, as that would leave the namespace without an owner.
+        """
+        grant = self.get_namespace_grant(grant_id)
+        if grant.is_owner:
+            other_owners = self.db.scalar(
+                select(func.count())
+                .select_from(NamespaceGrant)
+                .where(
+                    NamespaceGrant.namespace_id == grant.namespace_id,
+                    NamespaceGrant.is_owner.is_(True),
+                    NamespaceGrant.id != grant.id,
+                )
+            )
+            if not other_owners:
+                raise NamespaceConflictError(
+                    "Cannot delete the last owner grant of a namespace"
+                )
+
+        self.db.delete(grant)
+
+    def get_organization_namespace_grants(self, organization_id):
+        """
+        Return all namespace grants held by the given organization.
+        """
+        return self.db.scalars(
+            select(NamespaceGrant).where(
+                NamespaceGrant.organization_id == organization_id
+            )
+        ).all()
 
     def record_tos_engagement(
         self,
