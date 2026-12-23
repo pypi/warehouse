@@ -25,7 +25,7 @@ The limit applies to the version after it has been
 which is the form PyPI displays. Normalization tidies up how a version is written without changing what it means, so a version like `1.00` is counted
 as `1.0`. Releases published before this limit was introduced are not affected.
 
-If your upload is rejected, youll see an error like this:
+If your upload is rejected, you'll see an error like this:
 
 ```
 HTTPError: 400 Bad Request from https://upload.pypi.org/legacy/
@@ -38,7 +38,7 @@ have versions of 20 characters or fewer, such as `1.4.2`, `2026.10.0`, or `3.0.0
 
 ## Project links
 
-Packages owners can specify various URLs related to their project using
+Package owners can specify various URLs related to their project using
 the [`[project.urls]` table](https://packaging.python.org/en/latest/specifications/pyproject-toml/#urls) in the package's `pyproject.toml`.
 
 PyPI lists all URLs together on the project page, marking those that have been verified at the time of upload. They are also available using the [JSON API](./api/json.md).
