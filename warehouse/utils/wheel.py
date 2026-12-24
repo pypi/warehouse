@@ -72,6 +72,7 @@ _arch_display = {
     "universal": "universal (x86-64, i386, PPC64, PPC)",
     "universal2": "universal2 (ARM64, x86-64)",
     "arm64": "ARM64",
+    "armv6l": "ARMv6l",
     "armv7l": "ARMv7l",
     "i686": "x86-32",
     "ppc64": "PowerPC 64-be",
@@ -195,7 +196,7 @@ _jointlinux_arches = {
     "riscv64",
 }
 _manylinux_arches = _jointlinux_arches | {"ppc64"}
-_musllinux_arches = _jointlinux_arches
+_musllinux_arches = _jointlinux_arches | {"armv6l"}
 
 _pyemscripten_platform_re = re.compile(
     r"^(?P<plat>pyemscripten)_(?P<major>\d+)_(?P<minor>\d+)_(?P<arch>wasm32)$"
