@@ -3621,6 +3621,7 @@ class TestFileUpload:
             "manylinux_2_39_riscv64",
             "manylinux_3_0_s390x",
             "musllinux_1_1_x86_64",
+            "musllinux_1_2_armv6l",
             "macosx_10_5_ppc",
             "macosx_10_5_ppc64",
             "macosx_10_5_i386",
