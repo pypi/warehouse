@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-RFC 9457 problem details, the body of the danger API's error responses.
+RFC 9457 problem details for the Simple and danger APIs.
 
 See: https://www.rfc-editor.org/rfc/rfc9457
 """
@@ -15,6 +15,17 @@ if TYPE_CHECKING:
     from pyramid.httpexceptions import HTTPError
 
 PROBLEM_CONTENT_TYPE: Final = "application/problem+json"
+
+
+def problem_details(
+    exc_class: type[HTTPError], detail: str, /, **extensions: object
+) -> dict[str, object]:
+    return {
+        **extensions,
+        "title": exc_class.title,
+        "status": exc_class.code,
+        "detail": detail,
+    }
 
 
 def problem[E: HTTPError](
@@ -35,12 +46,7 @@ def problem[E: HTTPError](
     See: https://www.rfc-editor.org/rfc/rfc9457#section-4.2.1
     """
     return exc_class(
-        json={
-            **extensions,
-            "title": exc_class.title,
-            "status": exc_class.code,
-            "detail": detail,
-        },
+        json=problem_details(exc_class, detail, **extensions),
         content_type=PROBLEM_CONTENT_TYPE,
         headers={**(headers or {}), "Cache-Control": "no-store"},
     )
