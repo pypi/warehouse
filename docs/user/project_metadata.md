@@ -223,6 +223,8 @@ If a release provides neither, no License section is shown. **PyPI does not chec
 
     As of [PEP 639](https://peps.python.org/pep-0639/), `License` trove classifiers are deprecated. New projects should declare their license as an SPDX expression in the `license` field instead — see [license expressions](https://packaging.python.org/en/latest/specifications/license-expression/) in the Python Packaging User Guide.
 
+PEP 639 also adds the `license-files` key in `pyproject.toml` and the corresponding `License-File` core metadata field. For uploads that declare Metadata 2.4 or later and include `License-File` entries, PyPI checks that each listed file is present in the distribution archive and rejects the upload if any are missing.
+
 ## Requires Python
 
 If a release specifies the `requires-python` field in `pyproject.toml` (the `Requires-Python` core metadata field), the supported Python version range is shown, e.g. `>=3.9`.
