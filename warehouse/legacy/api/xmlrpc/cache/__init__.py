@@ -93,7 +93,7 @@ def includeme(config):
     xmlrpc_cache_url_scheme = parse_url(xmlrpc_cache_url).scheme
     if xmlrpc_cache_url_scheme in ("redis", "rediss"):
         xmlrpc_cache_class = RedisXMLRPCCache
-    elif xmlrpc_cache_url_scheme in ("null"):
+    elif xmlrpc_cache_url_scheme == "null":
         xmlrpc_cache_class = NullXMLRPCCache
     else:
         raise ConfigurationError(
