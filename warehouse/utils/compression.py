@@ -4,10 +4,32 @@ import base64
 import hashlib
 
 from collections.abc import Sequence
+from compression import zstd
 
-ENCODINGS = ["identity", "gzip"]
+ENCODINGS = ["identity", "zstd", "gzip"]
 DEFAULT_ENCODING = "identity"
+ZSTD_LEVEL = 1
 BUFFER_MAX = 1 * 1024 * 1024  # We'll buffer up to 1MB
+
+
+# WebOb only supports gzip for streaming compression. This WSGI wrapper
+# compresses the response with zstd one chunk at a time, without buffering
+# the entire body in memory.
+class _ZstdAppIter:
+    def __init__(self, app_iter):
+        self.app_iter = app_iter
+
+    def __iter__(self):
+        compressor = zstd.ZstdCompressor(level=ZSTD_LEVEL)
+        for chunk in self.app_iter:
+            if compressed := compressor.compress(chunk):
+                yield compressed
+        yield compressor.flush()
+
+    def close(self):
+        # WSGI can close a response without iterating it, e.g. for HEAD.
+        if hasattr(self.app_iter, "close"):
+            self.app_iter.close()
 
 
 def _compressor(request, response):
@@ -45,7 +67,13 @@ def _compressor(request, response):
         streaming = False
 
     if streaming:
-        response.encode_content(encoding=target_encoding, lazy=True)
+        if target_encoding == "zstd":
+            response.app_iter = _ZstdAppIter(response.app_iter)
+            response.content_encoding = "zstd"
+            etag_suffix = ";zstd"
+        else:
+            response.encode_content(encoding=target_encoding, lazy=True)
+            etag_suffix = ";gzip"
 
         # We need to remove the content_length from this response, since
         # we no longer know what the length of the content will be.
@@ -53,16 +81,23 @@ def _compressor(request, response):
 
         # If this has a streaming response, then we need to adjust the ETag
         # header, if it has one, so that it reflects this. We don't just append
-        # ;gzip to this because we don't want people to try and use it to infer
-        # any information about it.
+        # the encoding because we don't want people to try and use it to
+        # infer any information about it.
         if response.etag is not None:
             md5_digest = hashlib.md5(
-                (response.etag + ";gzip").encode("utf8"), usedforsecurity=False
+                (response.etag + etag_suffix).encode("utf8"), usedforsecurity=False
             )
             md5_digest = md5_digest.digest()
             md5_digest = base64.b64encode(md5_digest)
             md5_digest = md5_digest.replace(b"\n", b"").decode("utf8")
             response.etag = md5_digest.strip("=")
+    elif target_encoding == "zstd":
+        # WebOb cannot decode zstd, so check the size before replacing the body.
+        compressed = zstd.compress(response.body, level=ZSTD_LEVEL)
+        if len(compressed) <= len(response.body):
+            response.body = compressed
+            response.content_encoding = "zstd"
+            response.md5_etag()
     else:
         original_length = len(response.body)
         response.encode_content(encoding=target_encoding, lazy=False)
