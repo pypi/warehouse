@@ -1419,6 +1419,8 @@ class TestManageOrganizationProjects:
         )
         project = ProjectFactory.create()
         RoleFactory.create(project=project, user=pyramid_user, role_name="Owner")
+        maintainer = UserFactory.create()
+        RoleFactory.create(project=project, user=maintainer, role_name="Maintainer")
         db_request.POST = MultiDict(
             {"add_existing_project": "true", "existing_project_name": project.name}
         )
@@ -1440,6 +1442,12 @@ class TestManageOrganizationProjects:
                 select(Role).filter_by(project=project, user=pyramid_user)
             ).all()
             == []
+        )
+        assert (
+            db_request.db.scalars(
+                select(Role.role_name).filter_by(project=project, user=maintainer)
+            ).one()
+            == "Maintainer"
         )
         send_email.assert_called_once_with(
             db_request,
