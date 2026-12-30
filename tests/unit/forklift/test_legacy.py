@@ -1816,9 +1816,14 @@ class TestFileUpload:
         }
         delay = db_request.task.return_value.delay
 
+        execute = mocker.spy(db_request.db, "execute")
         resp = legacy.file_upload(db_request)
 
         assert resp.status_code == 200
+        assert any(
+            str(call.args[0]) == "SET LOCAL statement_timeout = '600s'"
+            for call in execute.call_args_list
+        )
         assert db_request.find_service.call_args_list == [
             mock.call(IIntegrityService, context=None),
             mock.call(IFileStorage, name="archive"),
