@@ -37,17 +37,22 @@ def _forwarded_value(values, num_proxies):
 
 
 class ProxyFixer:
-    def __init__(self, app, token, ip_salt: str, num_proxies=1):
+    def __init__(
+        self, app, token, ip_salt: str, num_proxies=1, previous_token: str | None = None
+    ):
         self.app = app
-        self.token = token
+        self.tokens = [t for t in (token, previous_token) if t]
         self.ip_salt = ip_salt
         self.num_proxies = num_proxies
 
+    def _is_trusted(self, request_token: str) -> bool:
+        return any(hmac.compare_digest(token, request_token) for token in self.tokens)
+
     def __call__(self, environ, start_response):
         # Determine if the request comes from a trusted proxy or not by looking
-        # for a token in the request.
-        request_token = environ.get("HTTP_WAREHOUSE_TOKEN")
-        if request_token is not None and hmac.compare_digest(self.token, request_token):
+        # for a token in the request. Keep it out of locals, Sentry records them.
+        has_token = "HTTP_WAREHOUSE_TOKEN" in environ
+        if has_token and self._is_trusted(environ.pop("HTTP_WAREHOUSE_TOKEN")):
             # Compute our values from the environment.
             proto = environ.get("HTTP_WAREHOUSE_PROTO", "")
             remote_addr = environ.get("HTTP_WAREHOUSE_IP", "")
@@ -67,12 +72,7 @@ class ProxyFixer:
         # will strip invalid ones.
         else:
             # If there IS a token, but it doesn't match, then tell us about it.
-            if request_token is not None and not hmac.compare_digest(
-                self.token, request_token
-            ):
-                sentry_sdk.set_context(
-                    self.__class__.__name__, {"token": request_token}
-                )
+            if has_token:
                 sentry_sdk.capture_message(
                     "Invalid Proxy Token",
                     level="warning",
@@ -114,7 +114,6 @@ class ProxyFixer:
             "HTTP_X_FORWARDED_FOR",
             "HTTP_X_FORWARDED_HOST",
             "HTTP_X_FORWARDED_PORT",
-            "HTTP_WAREHOUSE_TOKEN",
             "HTTP_WAREHOUSE_PROTO",
             "HTTP_WAREHOUSE_IP",
             "HTTP_WAREHOUSE_HASHED_IP",
