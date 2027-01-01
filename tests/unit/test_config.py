@@ -415,7 +415,11 @@ def test_configure(monkeypatch, mocker, settings, environment):
     ]
     assert configurator_obj.add_wsgi_middleware.call_args_list == [
         mocker.call(
-            ProxyFixer, token="insecure token", ip_salt="insecure salt", num_proxies=1
+            ProxyFixer,
+            token="insecure token",
+            ip_salt="insecure salt",
+            num_proxies=1,
+            previous_token=None,
         ),
         mocker.call(VhmRootRemover),
     ]

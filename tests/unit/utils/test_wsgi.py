@@ -37,7 +37,6 @@ class TestProxyFixer:
         """In the event someone submits the WAREHOUSE_TOKEN header with an
         incorrect value, we send a Sentry.
         """
-        mock_set_context = mocker.patch.object(sentry_sdk, "set_context", autospec=True)
         mock_capture_message = mocker.patch.object(
             sentry_sdk, "capture_message", autospec=True
         )
@@ -54,17 +53,58 @@ class TestProxyFixer:
 
         assert resp is response
         app.assert_called_once_with({}, start_response)
-        mock_set_context.assert_called_once_with("ProxyFixer", {"token": "NOPE"})
         mock_capture_message.assert_called_once_with(
             "Invalid Proxy Token", level="warning"
         )
 
-    def test_accepts_warehouse_headers(self, mocker):
+    def test_token_mismatch_does_not_send_token_to_sentry(self, mocker):
+        events = []
+        client = sentry_sdk.Client(
+            dsn="https://key@sentry.example.com/1",
+            attach_stacktrace=True,
+            default_integrations=False,
+            before_send=lambda event, hint: events.append(event),
+        )
+        environ = {"HTTP_WAREHOUSE_TOKEN": "NOPE"}
+
+        with sentry_sdk.new_scope() as scope:
+            scope.set_client(client)
+            wsgi.ProxyFixer(mocker.Mock(), token="1234", ip_salt="pepa")(
+                environ, mocker.sentinel.start_response
+            )
+
+        [event] = events
+        assert event["message"] == "Invalid Proxy Token"
+        assert "NOPE" not in str(event.get("contexts"))
+        frame = event["threads"]["values"][0]["stacktrace"]["frames"][-1]
+        assert frame["function"] == "__call__"
+        assert "environ" in frame["vars"]
+        assert "NOPE" not in str(frame["vars"])
+
+    @pytest.mark.parametrize(
+        ("token", "previous_token"), [("1234", ""), ("", "1234"), (None, None)]
+    )
+    def test_empty_token_is_not_trusted(self, mocker, token, previous_token):
+        app = mocker.Mock()
+        environ = {"HTTP_WAREHOUSE_TOKEN": "", "HTTP_WAREHOUSE_IP": REMOTE_ADDR}
+        start_response = mocker.sentinel.start_response
+
+        wsgi.ProxyFixer(
+            app, token=token, ip_salt="pepa", previous_token=previous_token
+        )(environ, start_response)
+
+        app.assert_called_once_with({}, start_response)
+
+    @pytest.mark.parametrize("request_token", ["1234", "5678"])
+    def test_accepts_warehouse_headers(self, mocker, request_token):
+        mock_capture_message = mocker.patch.object(
+            sentry_sdk, "capture_message", autospec=True
+        )
         response = mocker.sentinel.response
         app = mocker.Mock(return_value=response)
 
         environ = {
-            "HTTP_WAREHOUSE_TOKEN": "1234",
+            "HTTP_WAREHOUSE_TOKEN": request_token,
             "HTTP_WAREHOUSE_PROTO": "http",
             "HTTP_WAREHOUSE_IP": REMOTE_ADDR,
             "HTTP_WAREHOUSE_HASHED_IP": "hashbrowns",
@@ -73,11 +113,12 @@ class TestProxyFixer:
         }
         start_response = mocker.sentinel.start_response
 
-        resp = wsgi.ProxyFixer(app, token="1234", ip_salt="pepa")(
-            environ, start_response
-        )
+        resp = wsgi.ProxyFixer(
+            app, token="1234", ip_salt="pepa", previous_token="5678"
+        )(environ, start_response)
 
         assert resp is response
+        mock_capture_message.assert_not_called()
         app.assert_called_once_with(
             {
                 "REMOTE_ADDR": REMOTE_ADDR,
