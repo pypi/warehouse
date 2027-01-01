@@ -1,10 +1,10 @@
-# Daniel Nylander <yeagersthlm2@users.noreply.hosted.weblate.org>, 2026.
+# Daniel Nylander <yeagersthlm2@users.noreply.hosted.weblate.org>, 2026, 2027.
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: admin@pypi.org\n"
 "POT-Creation-Date: 2026-10-18 15:42+0200\n"
-"PO-Revision-Date: 2026-11-10 14:26+0000\n"
+"PO-Revision-Date: 2027-01-01 18:35+0000\n"
 "Last-Translator: Daniel Nylander "
 "<yeagersthlm2@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/pypa/warehouse/"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 
 #: warehouse/views.py:160
@@ -306,7 +306,7 @@ msgstr "Ogiltig token: försök att logga in igen"
 
 #: warehouse/accounts/views.py:1119
 msgid "Invalid token: not a login confirmation token"
-msgstr "Ogiltig token: inte en token för inloggningsbekräftelse"
+msgstr "Ogiltig token: gäller inte en inloggningsbekräftelse"
 
 #: warehouse/accounts/views.py:1134
 msgid "Invalid login attempt."
@@ -334,7 +334,7 @@ msgstr "Ogiltig token: begär en ny länk för e-postverifiering"
 
 #: warehouse/accounts/views.py:1187
 msgid "Invalid token: not an email verification token"
-msgstr "Ogiltig token: inte en token för e-postverifiering"
+msgstr "Ogiltig token: gäller inte en e-postverifiering"
 
 #: warehouse/accounts/views.py:1196
 msgid "Email not found"
@@ -367,7 +367,7 @@ msgstr "Ogiltig token: begär en ny organisationsinbjudan"
 
 #: warehouse/accounts/views.py:1293
 msgid "Invalid token: not an organization invitation token"
-msgstr "Ogiltig token: inte en token för organisationsinbjudan"
+msgstr "Ogiltig token: gäller inte en organisationsinbjudan"
 
 #: warehouse/accounts/views.py:1297 warehouse/accounts/views.py:1308
 msgid "Organization invitation is not valid."
@@ -397,7 +397,7 @@ msgstr "Du är nu ${role} i organisationen '${organization_name}'."
 
 #: warehouse/accounts/views.py:1463
 msgid "Expired token: request a new project role invitation"
-msgstr "Utgången token: begär en ny projektrollsinbjudan"
+msgstr "Utgången token: begär en ny inbjudan till en projektroll"
 
 #: warehouse/accounts/views.py:1465
 msgid "Invalid token: request a new project role invitation"
@@ -405,7 +405,7 @@ msgstr "Ogiltig token: begär en ny projektrollsinbjudan"
 
 #: warehouse/accounts/views.py:1471
 msgid "Invalid token: not a collaboration invitation token"
-msgstr "Ogiltig token: inte en token för samarbetsinbjudan"
+msgstr "Ogiltig token: gäller inte en samarbetsinbjudan"
 
 #: warehouse/accounts/views.py:1475 warehouse/accounts/views.py:1495
 msgid "Role invitation is not valid."
@@ -647,8 +647,8 @@ msgid ""
 "You have already submitted the maximum number of Organization requests ($"
 "{count})."
 msgstr ""
-"Du har redan skickat in det högsta antalet organisationsförfrågningar ($"
-"{count})."
+"Du har redan skickat in det högsta tillåtna antalet ansökningar om "
+"organisationskonton (${count})."
 
 #: warehouse/manage/forms.py:826
 msgid "Choose a team name with 50 characters or less."
@@ -770,7 +770,8 @@ msgstr ""
 #: warehouse/manage/views/__init__.py:2001
 msgid "Cannot add collaborator. Organization is not in good standing."
 msgstr ""
-"Det går inte att lägga till medarbetaren. Organisationen har inte god status."
+"Det går inte att lägga till medarbetaren eftersom organisationens status "
+"inte tillåter det."
 
 #: warehouse/manage/views/__init__.py:2030
 #, python-brace-format
@@ -894,7 +895,7 @@ msgstr "Det gick inte att ta bort kontoanslutningen"
 
 #: warehouse/manage/views/oidc_publishers.py:185
 msgid "The trusted publisher could not be constrained"
-msgstr "Det gick inte att begränsa den betrodda publiceraren"
+msgstr "Det gick inte att begränsa den betrodda utgivaren"
 
 #: warehouse/manage/views/oidc_publishers.py:300
 #, python-brace-format
@@ -1728,7 +1729,7 @@ msgstr "Bekräfta åtgärd"
 
 #: warehouse/templates/confirm-action.html:11
 msgid "Are you sure?"
-msgstr "Säker?"
+msgstr "Är du säker?"
 
 #: warehouse/templates/error-base.html:27
 msgid "Error code"
@@ -2123,7 +2124,7 @@ msgstr "Avatar för {user} från gravatar.com"
 #: warehouse/templates/accounts/profile.html:43
 #: warehouse/templates/organizations/profile.html:24
 msgid "Date joined"
-msgstr "Datum för inträde"
+msgstr "Anslutningsdatum"
 
 #: warehouse/templates/accounts/profile.html:44
 #: warehouse/templates/organizations/profile.html:25
@@ -3169,8 +3170,9 @@ msgid ""
 msgstr ""
 "Vid ditt senaste försök att logga in eller ladda upp till PyPI såg vi att "
 "ditt lösenord förekommer i offentliga uppgifter från dataintrång. För att "
-"skydda dig och andra användare har vi återställt lösenordet i förväg. Du kan "
-"inte längre logga in eller ladda upp till PyPI med ditt befintliga lösenord."
+"skydda dig och andra användare har vi återställt lösenordet i förebyggande "
+"syfte. Du kan inte längre logga in eller ladda upp till PyPI med ditt "
+"befintliga lösenord."
 
 #: warehouse/templates/email/password-compromised-hibp/body.html:12
 #, python-format
@@ -3180,8 +3182,8 @@ msgid ""
 "against PyPI and its users."
 msgstr ""
 "PyPI har inte drabbats av ett intrång. Detta är en skyddsåtgärd som minskar "
-"risken för <a href=\"%(href)s\">credential stuffing-attacker</a> mot PyPI "
-"och dess användare."
+"risken för <a href=\"%(href)s\">attacker med återanvända, läckta "
+"inloggningsuppgifter</a> mot PyPI och dess användare."
 
 #: warehouse/templates/email/password-compromised-hibp/body.html:18
 #, python-format
@@ -3456,7 +3458,7 @@ msgstr "Team"
 #: warehouse/templates/email/team-collaborator-role-changed/body.html:17
 #: warehouse/templates/manage/account/token.html:155
 msgid "Permissions"
-msgstr "Rättigheter"
+msgstr "Behörigheter"
 
 #: warehouse/templates/email/team-collaborator-added/body.html:20
 #: warehouse/templates/email/team-collaborator-removed/body.html:17
@@ -3631,7 +3633,7 @@ msgstr "Stäng"
 
 #: warehouse/templates/includes/current-user-indicator.html:25
 msgid "Admin"
-msgstr "Admin"
+msgstr "Administration"
 
 #: warehouse/templates/includes/current-user-indicator.html:33
 #: warehouse/templates/manage/manage_base.html:239
@@ -3919,7 +3921,7 @@ msgstr "Personer"
 #: warehouse/templates/includes/manage/manage-organization-menu.html:27
 #: warehouse/templates/manage/organization/teams.html:11
 msgid "Teams"
-msgstr "Teams"
+msgstr "Team"
 
 #: warehouse/templates/includes/manage/manage-organization-menu.html:37
 #: warehouse/templates/includes/manage/manage-project-menu.html:49
@@ -5614,7 +5616,7 @@ msgstr ""
 
 #: warehouse/templates/manage/account.html:281
 msgid "Full name"
-msgstr "Namn"
+msgstr "Fullständigt namn"
 
 #: warehouse/templates/manage/account.html:286
 msgid "No name set"
@@ -5893,7 +5895,7 @@ msgstr "Ingen"
 #: warehouse/templates/manage/manage_base.html:84
 #: warehouse/templates/manage/unverified-account.html:333
 msgid "Security device (<abbr title=\"web authentication\">WebAuthn</abbr>)"
-msgstr "Säkerhetsenhet (<abbr title=\"web authentication\">WebAuthn</abbr>)"
+msgstr "Säkerhetsenhet (<abbr title=\"webbautentisering\">WebAuthn</abbr>)"
 
 #: warehouse/templates/manage/account.html:687
 #: warehouse/templates/manage/manage_base.html:58
@@ -5902,7 +5904,7 @@ msgid ""
 "Authentication application (<abbr title=\"time-based one-time "
 "password\">TOTP</abbr>)"
 msgstr ""
-"Autentiseringsapp (<abbr title=\"time-based one-time password\">TOTP</abbr>)"
+"Autentiseringsapp (<abbr title=\"tidsbaserat engångslösenord\">TOTP</abbr>)"
 
 #: warehouse/templates/manage/account.html:689
 #: warehouse/templates/manage/unverified-account.html:337
@@ -6064,7 +6066,7 @@ msgstr "Tvåfaktorsautentisering tillagd"
 msgid ""
 "Method: Security device (<abbr title=\"web authentication\">WebAuthn</abbr>)"
 msgstr ""
-"Metod: Säkerhetsenhet (<abbr title=\"web authentication\">WebAuthn</abbr>)"
+"Metod: Säkerhetsenhet (<abbr title=\"webbautentisering\">WebAuthn</abbr>)"
 
 #: warehouse/templates/manage/account.html:794
 #: warehouse/templates/manage/account.html:806
@@ -6081,7 +6083,7 @@ msgid ""
 "Method: Authentication application (<abbr title=\"time-based one-time "
 "password\">TOTP</abbr>)"
 msgstr ""
-"Metod: Autentiseringsapp (<abbr title=\"time-based one-time password\">TOTP</"
+"Metod: Autentiseringsapp (<abbr title=\"tidsbaserat engångslösenord\">TOTP</"
 "abbr>)"
 
 #: warehouse/templates/manage/account.html:800
@@ -6432,9 +6434,9 @@ msgid ""
 "account. <a href=\"%(href)s\">Learn more about <abbr title=\"two factor "
 "authentication\">2FA</abbr></a>. Once 2FA is enabled, it cannot be disabled."
 msgstr ""
-"Tvåfaktorsautentisering ger ditt konto ett extra skyddslager. <a "
-"href=\"%(href)s\">Läs mer om <abbr title=\"two factor authentication\">2FA</"
-"abbr></a>. När 2FA har aktiverats kan den inte inaktiveras."
+"Tvåfaktorsautentisering ger ditt konto ett extra skyddslager. <a href=\"%"
+"(href)s\">Läs mer om <abbr title=\"tvåfaktorsautentisering\">2FA</abbr></a>. "
+"När 2FA har aktiverats kan den inte inaktiveras."
 
 #: warehouse/templates/manage/manage_base.html:18
 msgid "Recovery methods enabled"
@@ -6565,7 +6567,7 @@ msgid ""
 "Add <abbr title=\"two factor authentication\">2FA</abbr> with authentication "
 "application"
 msgstr ""
-"Lägg till <abbr title=\"two factor authentication\">2FA</abbr> med en "
+"Lägg till <abbr title=\"tvåfaktorsautentisering\">2FA</abbr> med en "
 "autentiseringsapp"
 
 #: warehouse/templates/manage/manage_base.html:198
@@ -6573,7 +6575,7 @@ msgid ""
 "Add <abbr title=\"two factor authentication\">2FA</abbr> with security "
 "device (e.g. USB key)"
 msgstr ""
-"Lägg till <abbr title=\"two factor authentication\">2FA</abbr> med en "
+"Lägg till <abbr title=\"tvåfaktorsautentisering\">2FA</abbr> med en "
 "säkerhetsenhet (t.ex. USB-nyckel)"
 
 #: warehouse/templates/manage/account/webauthn-provision.html:30
@@ -7102,7 +7104,7 @@ msgid ""
 "your account before requesting an organization."
 msgstr ""
 "Du måste först aktivera <a href=\"%(href)s\">tvåfaktorsautentisering</a> på "
-"ditt konto innan du begär en organisation."
+"ditt konto innan du ansöker om ett organisationskonto."
 
 #: warehouse/templates/manage/organizations.html:385
 msgid "Your request(s) for a new PyPI organization(s) have been submitted."
@@ -7710,8 +7712,8 @@ msgid ""
 "In order to verify that you have safely stored your recovery codes for use "
 "in the event of a lost 2FA device, submit one of your recovery codes here."
 msgstr ""
-"För att verifiera att du har sparat återställningskoderna säkert kan du ange "
-"en av dem här. Koden används om du förlorar din 2FA-enhet."
+"Ange en av återställningskoderna här för att bekräfta att du har sparat dem "
+"på ett säkert ställe ifall du förlorar din 2FA-enhet."
 
 #: warehouse/templates/manage/account/recovery_codes-burn.html:21
 msgid ""
@@ -7726,8 +7728,8 @@ msgid ""
 "<strong>Forgot to safely store your recovery codes?</strong> You'll need to "
 "generate them again."
 msgstr ""
-"<strong>Glömde du att spara återställningskoderna säkert?</strong> Du måste "
-"skapa dem igen."
+"<strong>Glömde du att förvara återställningskoderna på ett säkert ställe?</"
+"strong> Du måste skapa dem igen."
 
 #: warehouse/templates/manage/account/recovery_codes-provision.html:4
 msgid "Account recovery codes"
@@ -7791,7 +7793,8 @@ msgstr "Dessa koder visas inte igen."
 
 #: warehouse/templates/manage/account/recovery_codes-provision.html:71
 msgid "Ensure that you have securely stored them before continuing."
-msgstr "Kontrollera att du har sparat dem säkert innan du fortsätter."
+msgstr ""
+"Kontrollera att du har förvarat dem på ett säkert ställe innan du fortsätter."
 
 #: warehouse/templates/manage/account/token.html:4
 msgid "Create API token"
@@ -7804,7 +7807,7 @@ msgstr "Token för ”%(macaroon_description)s”"
 
 #: warehouse/templates/manage/account/token.html:25
 msgid "Permissions:"
-msgstr "Åtkomsträttigheter:"
+msgstr "Behörigheter:"
 
 #: warehouse/templates/manage/account/token.html:25
 #: warehouse/templates/manage/account/token.html:156
@@ -8191,7 +8194,7 @@ msgstr "️Planerad användning"
 
 #: warehouse/templates/manage/organization/application.html:63
 msgid "Date submitted"
-msgstr "Datum då begäran skickades"
+msgstr "Inskickat den"
 
 #: warehouse/templates/manage/organization/application.html:76
 msgid "️PyPI Staff"
@@ -8996,7 +8999,7 @@ msgstr "Ändra organisationens kontonamn <a href=\"%(href)s\">nedan</a>."
 #: warehouse/templates/manage/organization/settings.html:28
 #: warehouse/templates/manage/team/settings.html:45
 msgid "Date created"
-msgstr "Datum då den skapades"
+msgstr "Skapad den"
 
 #: warehouse/templates/manage/organization/settings.html:90
 msgid "Organization description"
@@ -9477,7 +9480,7 @@ msgstr "Projektets alternativa paketförråd har tagits bort"
 
 #: warehouse/templates/manage/project/history.html:341
 msgid "Additional info"
-msgstr "Ytterligare info"
+msgstr "Ytterligare information"
 
 #: warehouse/templates/manage/project/history.html:353
 #: warehouse/templates/manage/team/history.html:101
