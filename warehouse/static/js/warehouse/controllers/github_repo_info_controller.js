@@ -11,7 +11,6 @@ export default class extends Controller {
     "openPRsCount",
     "openPRsUrl",
     "stargazersCount",
-    "stargazersUrl",
   ];
 
   updateStats(stats) {
@@ -22,7 +21,6 @@ export default class extends Controller {
     this.openPRsCountTarget.textContent = stats.PRs;
     this.openPRsUrlTarget.href = stats.PRs_url;
     this.stargazersCountTarget.textContent = stats.followers;
-    this.stargazersUrlTarget.href = stats.followers_url;
 
     // unhide the container now that the data is populated
     this.element.classList.remove("hidden");

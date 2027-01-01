@@ -34,7 +34,6 @@ export default class extends Controller {
           issues_url: res[0].html_url + "/issues",
           PRs_url: res[0].html_url + "/pulls",
           followers: res[0].stargazers_count,
-          followers_url: res[0].html_url + "/stargazers",
           forks: res[0].forks_count,
           forks_url: res[0].html_url + "/network/members",
           issues: res[1].total_count,

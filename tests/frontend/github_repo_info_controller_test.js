@@ -16,9 +16,7 @@ const mountDom = async () => {
   const gitHubRepoInfo = `
     <div class="hidden github-repo-info" data-controller="github-repo-info">
       <li>
-        <a data-github-repo-info-target="stargazersUrl">
-          <span data-github-repo-info-target="stargazersCount"></span>
-        </a>
+        <span data-github-repo-info-target="stargazersCount"></span>
       </li>
       <li>
         <a data-github-repo-info-target="forksUrl">

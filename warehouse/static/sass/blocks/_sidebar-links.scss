@@ -27,7 +27,7 @@
 
     @include link-utilities.link-without-underline;
 
-    &:hover {
+    &:is(a):hover {
       color: colors.$primary-color;
     }
 
