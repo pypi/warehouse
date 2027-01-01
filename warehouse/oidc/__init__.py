@@ -18,6 +18,7 @@ from warehouse.oidc.utils import (
     GITHUB_OIDC_ISSUER_URL,
     GITLAB_OIDC_ISSUER_URL,
     GOOGLE_OIDC_ISSUER_URL,
+    VERCEL_CI_OIDC_ISSUER_URL,
 )
 
 if typing.TYPE_CHECKING:
@@ -65,6 +66,16 @@ def includeme(config: Configurator) -> None:
         ),
         IOIDCPublisherService,
         name="activestate",
+    )
+
+    config.register_service_factory(
+        OIDCPublisherServiceFactory(
+            publisher="vercel-ci",
+            issuer_url=VERCEL_CI_OIDC_ISSUER_URL,
+            service_class=oidc_publisher_service_class,
+        ),
+        IOIDCPublisherService,
+        name="vercel-ci",
     )
 
     # During deployments, we separate auth routes into their own subdomain

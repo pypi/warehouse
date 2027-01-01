@@ -17,6 +17,7 @@ from warehouse.oidc.models import (
     GITHUB_OIDC_ISSUER_URL,
     GITLAB_OIDC_ISSUER_URL,
     GOOGLE_OIDC_ISSUER_URL,
+    VERCEL_CI_OIDC_ISSUER_URL,
     ActiveStatePublisher,
     GitHubPublisher,
     GitLabPublisher,
@@ -27,6 +28,8 @@ from warehouse.oidc.models import (
     PendingGitLabPublisher,
     PendingGooglePublisher,
     PendingOIDCPublisher,
+    PendingVercelCIPublisher,
+    VercelCIPublisher,
 )
 from warehouse.organizations.models import OrganizationOIDCIssuer
 
@@ -41,6 +44,7 @@ OIDC_ISSUER_SERVICE_NAMES = {
     GITLAB_OIDC_ISSUER_URL: "gitlab",
     GOOGLE_OIDC_ISSUER_URL: "google",
     ACTIVESTATE_OIDC_ISSUER_URL: "activestate",
+    VERCEL_CI_OIDC_ISSUER_URL: "vercel-ci",
 }
 
 OIDC_ISSUER_ADMIN_FLAGS = {
@@ -48,6 +52,7 @@ OIDC_ISSUER_ADMIN_FLAGS = {
     GITLAB_OIDC_ISSUER_URL: AdminFlagValue.DISALLOW_GITLAB_OIDC,
     GOOGLE_OIDC_ISSUER_URL: AdminFlagValue.DISALLOW_GOOGLE_OIDC,
     ACTIVESTATE_OIDC_ISSUER_URL: AdminFlagValue.DISALLOW_ACTIVESTATE_OIDC,
+    VERCEL_CI_OIDC_ISSUER_URL: AdminFlagValue.DISALLOW_VERCEL_CI_OIDC,
 }
 
 OIDC_PUBLISHER_CLASSES: dict[
@@ -59,6 +64,10 @@ OIDC_PUBLISHER_CLASSES: dict[
     ACTIVESTATE_OIDC_ISSUER_URL: {
         False: ActiveStatePublisher,
         True: PendingActiveStatePublisher,
+    },
+    VERCEL_CI_OIDC_ISSUER_URL: {
+        False: VercelCIPublisher,
+        True: PendingVercelCIPublisher,
     },
 }
 

@@ -18,6 +18,8 @@ from tests.common.db.oidc import (
     GooglePublisherFactory,
     PendingGitHubPublisherFactory,
     PendingGitLabPublisherFactory,
+    PendingVercelCIPublisherFactory,
+    VercelCIPublisherFactory,
 )
 from tests.common.db.organizations import (
     OrganizationFactory,
@@ -37,9 +39,12 @@ from warehouse.macaroons.services import DatabaseMacaroonService
 from warehouse.oidc import errors, views
 from warehouse.oidc.interfaces import IOIDCPublisherService, SignedClaims
 from warehouse.oidc.models import (
+    VERCEL_CI_OIDC_ISSUER_URL,
     GitHubPublisher,
     PendingGitHubPublisher,
     PendingGitLabPublisher,
+    PendingVercelCIPublisher,
+    VercelCIPublisher,
 )
 from warehouse.oidc.services import OIDCPublisherService
 from warehouse.oidc.views import (
@@ -457,6 +462,44 @@ def test_mint_token_from_oidc_pending_publisher_ok(
         project_name=pending_publisher.project_name,
         publisher_specifier=str(publisher),
     )
+
+
+def test_mint_token_pending_vercel_ci_publisher_reclaimed_name_creates_no_project(
+    mocker, db_request, metrics
+):
+    names = {"team_name": "acme", "repository": "github.com/acme/widgets"}
+    publisher = VercelCIPublisherFactory.create(
+        **names, team_id="team_original", repository_id="github:1"
+    )
+    pending_publisher = PendingVercelCIPublisherFactory.create(**names)
+    claims = SignedClaims(
+        {
+            **dict.fromkeys(VercelCIPublisher.all_known_claims(), "fake"),
+            **names,
+            "iss": VERCEL_CI_OIDC_ISSUER_URL,
+            "task": publisher.task,
+            "ref": "refs/heads/main",
+            "team_id": "team_reclaimed",
+            "repository_id": "github:2",
+        }
+    )
+    oidc_service = OIDCPublisherService(
+        db_request.db,
+        "vercel-ci",
+        VERCEL_CI_OIDC_ISSUER_URL,
+        "pypi",
+        "redis://localhost:0/",
+        metrics,
+    )
+    mocker.patch.object(oidc_service, "verify_jwt_signature", return_value=claims)
+    mocker.patch.object(oidc_service, "jwt_identifier_exists", return_value=False)
+
+    resp = views.mint_token(oidc_service, "token", claims["iss"], db_request)
+
+    assert db_request.response.status_code == http.HTTPStatus.UNPROCESSABLE_ENTITY
+    assert [error["code"] for error in resp["errors"]] == ["invalid-publisher"]
+    assert db_request.db.query(Project).count() == 0
+    assert db_request.db.query(PendingVercelCIPublisher).one() == pending_publisher
 
 
 def test_mint_token_from_oidc_pending_publisher_for_organization_ok(
